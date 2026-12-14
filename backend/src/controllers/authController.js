@@ -32,7 +32,7 @@ export const signIn = async (req, res) => {
   };
   req.user = user;
   await audit(req, 'Signed in', 'auth', user._id);
-  session(res, user);
+  session(req, res, user);
   res.json(publicUser(user));
 };
 export const getCurrentUser = (req, res) => res.json(publicUser(req.user));
@@ -72,7 +72,7 @@ export const changePassword = async (req, res) => {
   user.tokenVersion += 1;
   await user.save();
   await audit(req, 'Changed password', 'auth', user._id);
-  session(res, user);
+  session(req, res, user);
   res.json({
     message: 'Password updated.'
   });

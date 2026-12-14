@@ -21,14 +21,14 @@ const {seed,referenceAccounts}=await import('../scripts/seed.js')
 const {User,Record,Leave,Captcha}=await import('../src/models/index.js')
 const {today}=await import('../src/utils/helpers.js')
 let mongo,app,admin,worker,other,monitor,employee,peer
-async function challenge(agent){
+async function challenge(agent,headers={}){
   // Deterministic randomness in tests only; the real API never exposes its answer.
   const random=mock.method(crypto,'randomInt',(min,max)=>max===undefined?0:min)
   try{
-    const response=await agent.get('/api/auth/captcha').expect(200)
+    const response=await agent.get('/api/auth/captcha').set(headers).expect(200)
     const svg=Buffer.from(response.body.image.split(',')[1],'base64').toString('utf8')
     assert.ok(!svg.includes('<text'))
-    return {id:response.body.id,answer:'AAAAA',cookie:response.headers['set-cookie'][0].split(';')[0]}
+    return {id:response.body.id,answer:'AAAAA',cookie:response.headers['set-cookie'][0].split(';')[0],setCookie:response.headers['set-cookie'][0]}
   }finally{random.mock.restore()}
 }
 async function signIn(agent,credentials){const c=await challenge(agent);return agent.post('/api/auth/login').send({...credentials,captchaId:c.id,captchaAnswer:c.answer}).expect(200)}
@@ -55,6 +55,11 @@ test('Login CAPTCHA rejects missing, wrong, expired, replayed and cross-browser 
 })
 
 test('Authentication, employee counter, role isolation and private attendance',async()=>{
+  for (const endpoint of ['/health','/api/health']) {
+    const health=await request(app).get(endpoint).expect(200)
+    assert.equal(health.body.service,'Shreesarv MIS')
+    assert.equal(health.body.database,'connected')
+  }
   await request(app).get('/api/dashboard').expect(401)
   await request(app).post('/api/auth/login').set('Origin','https://untrusted.example').send({identifier:'EMP001',password:adminPassword}).expect(403)
   employee=(await admin.post('/api/employees').send({name:'Riya Worker',email:'riya@integration.test',role:'Employee',password:'WorkerPassword@Test123'}).expect(201)).body
@@ -170,5 +175,25 @@ test('Production origin checks work behind the VPS reverse proxy',async()=>{
     assert.equal(sameSite.status,400)
     assert.equal(sameSite.headers['access-control-allow-origin'],'https://mis.example.com')
     await request(app).post('/api/auth/login').set('Host','mis.example.com').set('X-Forwarded-Proto','https').set('Origin','https://untrusted.example').send({}).expect(403)
+  }finally{config.production=original}
+})
+
+test('Production CAPTCHA and session cookies support HTTP and stay Secure over HTTPS',async()=>{
+  const original=config.production
+  config.production=true
+  try{
+    const guest=request.agent(app),credentials={identifier:'EMP001',password:adminPassword}
+    let c=await challenge(guest)
+    assert.doesNotMatch(c.setCookie,/; Secure(?:;|$)/i)
+    const login=await guest.post('/api/auth/login').send({...credentials,captchaId:c.id,captchaAnswer:c.answer}).expect(200)
+    const httpSession=login.headers['set-cookie'].find(value=>value.startsWith('mis_session='))
+    assert.doesNotMatch(httpSession,/; Secure(?:;|$)/i)
+    assert.match(httpSession,/HttpOnly/)
+    assert.match(httpSession,/SameSite=Strict/)
+    await guest.get('/api/auth/me').expect(200)
+    c=await challenge(request(app),{'X-Forwarded-Proto':'https'})
+    assert.match(c.setCookie,/; Secure(?:;|$)/i)
+    const secureLogin=await request(app).post('/api/auth/login').set('X-Forwarded-Proto','https').set('Cookie',c.cookie).send({...credentials,captchaId:c.id,captchaAnswer:c.answer}).expect(200)
+    assert.match(secureLogin.headers['set-cookie'].find(value=>value.startsWith('mis_session=')),/; Secure(?:;|$)/i)
   }finally{config.production=original}
 })

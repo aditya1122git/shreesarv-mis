@@ -42,10 +42,10 @@ function drawGlyph(char, index) {
   for (const [y, row] of glyphs[char].split('/').entries()) for (const [x, pixel] of [...row].entries()) if (pixel === '1') path += `M${x * 5} ${y * 6}h5v6h-5z`;
   return `<g transform="translate(${23 + index * 46} ${19 + crypto.randomInt(-3, 4)}) rotate(${crypto.randomInt(-12, 13)} 12 21)"><path d="${path}" fill="${index % 2 ? '#0756c8' : '#071b3b'}"/></g>`;
 }
-const cookieOptions = () => ({
+const cookieOptions = req => ({
   httpOnly: true,
   sameSite: 'strict',
-  secure: config.production,
+  secure: Boolean(req.secure),
   path: '/api/auth'
 });
 const digest = (id, answer) => crypto.createHmac('sha256', config.secret).update(`${id}:${answer.trim()}`).digest('hex');
@@ -68,7 +68,7 @@ export async function issueCaptcha(req, res) {
   const letters = [...answer].map(drawGlyph).join('');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="260" height="80" viewBox="0 0 260 80"><rect width="260" height="80" rx="10" fill="#edf6ff"/>${letters}${lines}</svg>`;
   res.cookie('mis_captcha', id, {
-    ...cookieOptions(),
+    ...cookieOptions(req),
     maxAge: 5 * 60 * 1000
   });
   res.json({
@@ -79,7 +79,7 @@ export async function issueCaptcha(req, res) {
 }
 export async function verifyCaptcha(req, res, id, answer) {
   const cookieId = req.cookies.mis_captcha;
-  res.clearCookie('mis_captcha', cookieOptions());
+  res.clearCookie('mis_captcha', cookieOptions(req));
   // Atomic consumption works across API processes and prevents answer retries/replay.
   const challenge = typeof cookieId === 'string' ? await Captcha.findOneAndDelete({
     _id: cookieId

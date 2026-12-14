@@ -25,7 +25,7 @@ export function createApp({
   }));
   app.use(cookieParser());
   onProgress('routes');
-  app.get('/health', getHealth);
+  app.get(['/health', '/api/health'], getHealth);
   app.use('/api', requestOrigin, apiLimit, routes, apiNotFound);
   const dist = path.join(root, 'frontend/dist');
   if (fs.existsSync(dist)) {

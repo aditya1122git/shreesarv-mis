@@ -1,6 +1,6 @@
 import jwt from 'jsonwebtoken';
 import { config } from '../config/index.js';
-export function session(res, user) {
+export function session(req, res, user) {
   res.cookie('mis_session', jwt.sign({
     v: user.tokenVersion
   }, config.secret, {
@@ -10,7 +10,7 @@ export function session(res, user) {
   }), {
     httpOnly: true,
     sameSite: 'strict',
-    secure: config.production,
+    secure: Boolean(req.secure),
     maxAge: 8 * 60 * 60 * 1000,
     path: '/'
   });
