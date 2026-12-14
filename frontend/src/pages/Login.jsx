@@ -73,10 +73,10 @@ export default function Login({
           {error && <ErrorBox error={error} />}
           <form onSubmit={submit}>
             <div className="login-field">
-              <label className="form-label" htmlFor="identifier">Employee ID or email</label>
+              <label className="form-label" htmlFor="identifier">Employee ID or Email</label>
               <div className="login-input">
                 <span className="login-input-icon"><Icon name="user" /></span>
-                <input id="identifier" className="form-control" placeholder="EMP001 or email address" value={identifier} onChange={e => setIdentifier(e.target.value)} autoComplete="username" required />
+                <input id="identifier" className="form-control" value={identifier} onChange={e => setIdentifier(e.target.value)} autoComplete="username" required />
               </div>
             </div>
             <div className="login-field">
