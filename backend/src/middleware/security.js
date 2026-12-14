@@ -1,5 +1,5 @@
 import helmet from 'helmet';
-import { config, isAllowedOrigin } from '../config/index.js';
+import { isAllowedOrigin } from '../config/index.js';
 import { fail } from '../utils/helpers.js';
 import rateLimit from 'express-rate-limit';
 export const securityHeaders = helmet({
@@ -11,7 +11,7 @@ export const securityHeaders = helmet({
       imgSrc: ["'self'", 'data:', 'blob:'],
       fontSrc: ["'self'"],
       connectSrc: ["'self'"],
-      upgradeInsecureRequests: config.production ? [] : null
+      upgradeInsecureRequests: null
     }
   }
 });
