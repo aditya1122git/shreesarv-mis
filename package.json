@@ -1,0 +1,30 @@
+{
+  "name": "shreesarv-mis",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n API,WEB -c blue,green \"npm run dev -w backend\" \"npm run dev -w frontend\"",
+    "build": "npm run build -w frontend",
+    "start": "npm start -w backend",
+    "test": "npm test -w backend",
+    "seed": "npm run seed -w backend",
+    "dev:demo": "node backend/scripts/demo.js"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "type": "module",
+  "config": {
+    "mongodbMemoryServer": {
+      "disablePostinstall": true,
+      "version": "7.0.31"
+    }
+  }
+}

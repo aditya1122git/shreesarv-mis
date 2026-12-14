@@ -1,0 +1,12 @@
+import { Router } from 'express';
+import { wrap } from '../utils/helpers.js';
+import { listRoles, updateRolePermissions, listAuditLogs, listNotifications, markNotificationsRead, checkDeadlineReminders, getDashboard } from '../controllers/adminController.js';
+const router = Router();
+router.get('/roles', wrap(listRoles));
+router.put('/roles/:name', wrap(updateRolePermissions));
+router.get('/audit', wrap(listAuditLogs));
+router.get('/notifications', wrap(listNotifications));
+router.post('/notifications/read', wrap(markNotificationsRead));
+router.post('/notifications/deadlines', wrap(checkDeadlineReminders));
+router.get('/dashboard', wrap(getDashboard));
+export default router;

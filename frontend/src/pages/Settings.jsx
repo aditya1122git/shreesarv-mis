@@ -1,0 +1,203 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { modules } from '../../../shared/modules.js';
+import { api, day, label } from '../api.js';
+import { useApp } from '../context.jsx';
+import { PageHead, Icon, Avatar, Badge, Loading, ErrorBox, Empty } from '../components/UI.jsx';
+export function Roles() {
+  const {
+      admin,
+      notify
+    } = useApp(),
+    [rows, setRows] = useState(null),
+    [selected, setSelected] = useState(null),
+    [error, setError] = useState(null),
+    [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (admin) api('/roles').then(r => {
+      setRows(r);
+      setSelected(r[0]);
+    }).catch(setError);
+  }, []);
+  if (!admin) return <Empty title="Administrator access required" text="Your administrator manages role permissions." />;
+  const protectedRole = ['Super Admin', 'Administration'].includes(selected?.name);
+  function toggle(k, type, checked) {
+    const next = {
+      ...selected,
+      read: [...selected.read],
+      write: [...selected.write],
+      manage: [...selected.manage]
+    };
+    next[type] = checked ? [...new Set([...next[type], k])] : next[type].filter(x => x !== k);
+    if (checked && type === 'manage') {
+      next.write = [...new Set([...next.write, k])];
+      next.read = [...new Set([...next.read, k])];
+    }
+    if (checked && type === 'write') next.read = [...new Set([...next.read, k])];
+    if (!checked && type === 'read') {
+      next.write = next.write.filter(x => x !== k);
+      next.manage = next.manage.filter(x => x !== k);
+    }
+    if (!checked && type === 'write') next.manage = next.manage.filter(x => x !== k);
+    setSelected(next);
+  }
+  async function save() {
+    setBusy(true);
+    try {
+      const role = await api('/roles/' + encodeURIComponent(selected.name), {
+        method: 'PUT',
+        body: {
+          read: selected.read,
+          write: selected.write,
+          manage: selected.manage
+        }
+      });
+      setRows(rows.map(r => r._id === role._id ? role : r));
+      setSelected(role);
+      notify('Role permissions updated.');
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <><PageHead eyebrow="ADMINISTRATION" title="Roles & Permissions" description="Control who can view, update and manage each part of your company." />{error && <ErrorBox error={error} />} {!rows ? <Loading /> : <div className="roles-grid"><aside className="panel role-list">{rows.map(r => <button key={r._id} className={r.name === selected?.name ? 'active' : ''} onClick={() => setSelected(r)}><Icon name={r.name === 'Administration' ? 'eye' : 'shield-halved'} /><span>{r.name}<small>{r.read.length} modules</small></span></button>)}</aside><section className="panel"><div className="panel-head"><div><h2>{selected.name}</h2><p>{protectedRole ? 'Protected system role' : "Changes apply immediately to users in this role."}</p></div>{!protectedRole && <button className="btn btn-primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save permissions'}</button>}</div><div className="table-responsive"><table className="table permission-table"><thead><tr><th>MODULE</th><th>VIEW</th><th>UPDATE</th><th>MANAGE ALL</th></tr></thead><tbody>{Object.entries(modules).map(([k, m]) => <tr key={k}><td><Icon name={m.icon} /> {m.label}</td>{['read', 'write', 'manage'].map(type => <td key={type}><input type="checkbox" className="form-check-input" aria-label={`${m.label}: ${type}`} checked={selected[type].includes(k)} disabled={protectedRole} onChange={e => toggle(k, type, e.target.checked)} /></td>)}</tr>)}</tbody></table></div><p className="permission-note">View and update access are limited to assigned or self-created records. Manage access allows all records in a module. Administration has a fixed, read-only monitoring scope.</p></section></div>}</>;
+}
+export function Profile() {
+  const {
+      user,
+      setUser,
+      notify
+    } = useApp(),
+    [form, setForm] = useState({
+      name: user.name,
+      phone: user.phone || '',
+      address: user.address || ''
+    }),
+    [credentials, setCredentials] = useState({
+      currentPassword: '',
+      newPassword: ''
+    }),
+    [error, setError] = useState(null),
+    [busy, setBusy] = useState(false);
+  return <><PageHead eyebrow="YOUR WORKSPACE" title="My Profile & Security" description="Keep your details up to date and your account secure." />{error && <ErrorBox error={error} />}<div className="profile-grid"><aside className="panel profile-card"><Avatar name={user.name} /><h2>{user.name}</h2><p>{user.designation || user.role}</p><Badge value={user.status} /><div className="profile-identity"><span>Employee ID<strong>{user.employeeCode}</strong></span><span>Department<strong>{user.department || '—'}</strong></span><span>Email<strong>{user.email}</strong></span><span>Role<strong>{user.role}</strong></span></div><label className="btn btn-white"><Icon name="camera" /> Update profile photo<input type="file" className="visually-hidden" accept="image/jpeg,image/png" disabled={busy} onChange={async e => {
+            const file = e.target.files[0];
+            if (!file) return;
+            setBusy(true);
+            const body = new FormData();
+            body.append('file', file);
+            try {
+              const r = await api(`/employees/${user._id}/photo`, {
+                method: 'POST',
+                body
+              });
+              setUser({
+                ...user,
+                ...r,
+                access: user.access
+              });
+              notify('Profile photo updated.');
+            } catch (err) {
+              setError(err);
+            } finally {
+              setBusy(false);
+            }
+          }} /></label>{user.photo && <button className="btn btn-link" onClick={() => window.open(`/api/employees/${user._id}/photo`, '_blank', 'noopener')}>View your photo</button>}</aside><div><section className="panel form-panel"><h2>Personal details</h2><p className="text-muted">Your everyday details, in one place.</p><form onSubmit={async e => {
+            e.preventDefault();
+            setBusy(true);
+            try {
+              setUser(await api('/auth/profile', {
+                method: 'PATCH',
+                body: form
+              }));
+              notify('Profile updated.');
+            } catch (err) {
+              setError(err);
+            } finally {
+              setBusy(false);
+            }
+          }}>{[['name', 'Full name'], ['phone', 'Phone number'], ['address', 'Address']].map(([k, title]) => <div className="mb-3" key={k}><label className="form-label" htmlFor={'profile-' + k}>{title}</label><input className="form-control" id={'profile-' + k} value={form[k]} required={k === 'name'} onChange={e => setForm({
+                ...form,
+                [k]: e.target.value
+              })} /></div>)}<button className="btn btn-primary" disabled={busy}>Save changes</button></form></section><section className="panel form-panel mt-4"><h2>Password & security</h2><p className="text-muted">Choose a unique password with at least 12 characters.</p><form onSubmit={async e => {
+            e.preventDefault();
+            setBusy(true);
+            try {
+              await api('/auth/password', {
+                method: 'POST',
+                body: credentials
+              });
+              setCredentials({
+                currentPassword: '',
+                newPassword: ''
+              });
+              notify('Password changed. Other sessions have been revoked.');
+            } catch (err) {
+              setError(err);
+            } finally {
+              setBusy(false);
+            }
+          }}>{[['currentPassword', 'Current password'], ['newPassword', 'New password']].map(([k, title]) => <div className="mb-3" key={k}><label className="form-label" htmlFor={k}>{title}</label><input id={k} type="password" className="form-control" value={credentials[k]} minLength={k === 'newPassword' ? 12 : undefined} maxLength={128} autoComplete={k === 'newPassword' ? 'new-password' : 'current-password'} required onChange={e => setCredentials({
+                ...credentials,
+                [k]: e.target.value
+              })} /></div>)}<button className="btn btn-primary" disabled={busy}>Update password</button></form></section></div></div></>;
+}
+export function Notifications() {
+  const {
+      notify,
+      monitor
+    } = useApp(),
+    [rows, setRows] = useState(null),
+    [error, setError] = useState(null),
+    [busy, setBusy] = useState(false);
+  const load = () => api('/notifications').then(setRows).catch(setError);
+  useEffect(() => {
+    load();
+  }, []);
+  return <><PageHead eyebrow="STAY IN THE LOOP" title="Notifications" description="Assignments, leave decisions and updates that matter to you.">{!monitor && <button className="btn btn-white" disabled={busy} onClick={async () => {
+        setBusy(true);
+        try {
+          const r = await api('/notifications/deadlines', {
+            method: 'POST'
+          });
+          load();
+          notify(r.message);
+        } catch (e) {
+          setError(e);
+        } finally {
+          setBusy(false);
+        }
+      }}><Icon name="calendar-check" /> Check deadlines</button>}<button className="btn btn-white" disabled={busy || !rows?.some(r => !r.read)} onClick={async () => {
+        setBusy(true);
+        try {
+          await api('/notifications/read', {
+            method: 'POST'
+          });
+          load();
+          notify('All notifications marked as read.');
+        } catch (e) {
+          setError(e);
+        } finally {
+          setBusy(false);
+        }
+      }}><Icon name="check-double" /> Mark all as read</button></PageHead>{error && <ErrorBox error={error} />}<section className="panel">{!rows ? <Loading /> : rows.length ? <div className="notifications-list">{rows.map(r => <Link key={r._id} to={r.link || '/'} className={`notification-item ${!r.read ? 'unread' : ''}`}><span className="notification-icon"><Icon name="bell" /></span><div><strong>{r.title}</strong><p>{r.message}</p><small>{day(r.createdAt)}</small></div>{!r.read && <span className="live-dot" />}<Icon name="chevron-right" /></Link>)}</div> : <Empty title="You’re all caught up" text="New assignments and updates will appear here." />}</section></>;
+}
+export function AuditPage() {
+  const {
+      admin
+    } = useApp(),
+    [rows, setRows] = useState(null),
+    [health, setHealth] = useState(null),
+    [error, setError] = useState(null);
+  function load() {
+    api('/audit').then(setRows).catch(setError);
+    fetch('/health').then(r => r.json()).then(setHealth).catch(setError);
+  }
+  useEffect(() => {
+    if (admin) load();
+  }, []);
+  if (!admin) return <Empty title="Administrator access required" />;
+  return <><PageHead eyebrow="SYSTEM & ACCOUNTABILITY" title="System Activity & Audit Logs" description="Review system health and recent employee activity."><button className="btn btn-white" onClick={load}><Icon name="arrows-rotate" /> Refresh</button></PageHead>{error && <ErrorBox error={error} />}<div className="system-status"><span><Icon name="server" /> Express API <Badge value={health?.status || 'checking'} /></span><span><Icon name="database" /> MongoDB <Badge value={health?.database || 'checking'} /></span><span><Icon name="clock" /> Asia/Kolkata · IST</span></div><section className="panel"><div className="panel-head"><div><h2>Activity log</h2><p>The latest 200 recorded actions</p></div></div>{!rows ? <Loading /> : <div className="table-responsive"><table className="table"><thead><tr><th>PERSON</th><th>ACTION</th><th>MODULE</th><th>DATE</th></tr></thead><tbody>{rows.map(r => <tr key={r._id}><td>{r.name}</td><td>{r.action}</td><td>{label(r.module)}</td><td>{new Date(r.createdAt).toLocaleString('en-IN', {
+                  timeZone: 'Asia/Kolkata'
+                })}</td></tr>)}</tbody></table></div>}</section></>;
+}

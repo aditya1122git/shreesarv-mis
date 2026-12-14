@@ -1,0 +1,17 @@
+import { Router } from 'express';
+import { wrap } from '../utils/helpers.js';
+import { upload } from '../middleware/upload.js';
+import { requireAttendanceAccess } from '../middleware/authorization.js';
+import { listAttendance, getTodayAttendance, checkIn, checkOut, downloadAttendancePhoto, exportAttendanceReport, listLeaveRequests, requestLeave, reviewLeave } from '../controllers/attendanceController.js';
+const router = Router();
+router.use(requireAttendanceAccess);
+router.get('/', wrap(listAttendance));
+router.get('/today', wrap(getTodayAttendance));
+router.post('/check-in', upload.single('file'), wrap(checkIn));
+router.post('/check-out', upload.single('file'), wrap(checkOut));
+router.get('/:id/photo/:kind', wrap(downloadAttendancePhoto));
+router.get('/report/:format', wrap(exportAttendanceReport));
+router.get('/leaves', wrap(listLeaveRequests));
+router.post('/leaves', wrap(requestLeave));
+router.post('/leaves/:id/review', wrap(reviewLeave));
+export default router;

@@ -1,0 +1,49 @@
+// Form definitions shared by the React interface and Express validators.
+const f = (key,label,type='text',extra={}) => ({key,label,type,...extra})
+const title = (label='Title') => f('title',label,'text',{required:true})
+const status = options => f('status','Status','select',{options,required:true})
+const date = (key='deadline',label='Deadline') => f(key,label,'date')
+const notes = () => f('description','Description','textarea')
+const employee = () => f('assignedTo','Assigned employee','relation',{relation:'employees'})
+const client = () => f('client','Client','relation',{relation:'clients'})
+const project = () => f('project','Project','relation',{relation:'projects'})
+const priority = () => f('priority','Priority','select',{options:['low','medium','high','urgent'],required:true})
+const num = (key,label,max) => f(key,label,'number',{min:0,...(max===undefined?{}:{max})})
+const platform = () => f('platform','Platform','select',{options:['Facebook','Instagram','X'],required:true})
+export const modules = {
+  tasks:{label:'Tasks',singular:'Task',icon:'list-check',group:'Workspace',fields:[title(),notes(),employee(),project(),priority(),status(['pending','in_progress','under_review','completed']),num('progress','Progress (%)',100),date()]},
+  projects:{label:'Projects',singular:'Project',icon:'folder-open',group:'Workspace',fields:[title('Project name'),notes(),client(),employee(),status(['active','on_hold','completed','cancelled']),num('progress','Progress (%)',100),num('budget','Budget (INR)'),date('startDate','Start date'),date()]},
+  clients:{label:'Clients & CRM',singular:'Client',icon:'building',group:'Business',fields:[title('Company name'),f('contactPerson','Contact person'),f('email','Email','email'),f('phone','Phone'),f('industry','Industry'),status(['lead','active','inactive']),notes()]},
+  'social-accounts':{label:'Social accounts',singular:'Social account',icon:'share-nodes',group:'Media studio',fields:[title('Account name'),platform(),f('username','Username'),f('url','Profile URL','url'),employee(),client(),num('followers','Followers'),status(['active','inactive'])]},
+  'facebook-pages':{label:'Facebook Pages',singular:'Facebook Page',icon:'flag',group:'Media studio',fields:[title('Page name'),f('pageId','Facebook Page ID'),f('url','Page URL','url'),client(),employee(),status(['active','inactive']),notes()]},
+  'social-posts':{label:'Content calendar',singular:'Content entry',icon:'calendar-days',group:'Media studio',fields:[title(),platform(),f('account','Account','relation',{relation:'social-accounts'}),f('page','Facebook Page','relation',{relation:'facebook-pages'}),f('content','Caption / content','textarea'),f('campaign','Campaign'),employee(),date('scheduledDate','Publish date'),status(['draft','scheduled','published','cancelled']),f('url','Published URL','url')]},
+  'social-metrics':{label:'Daily social data',singular:'Daily social metric',icon:'chart-line',group:'Media studio',fields:[title('Account name'),platform(),employee(),date('entryDate','Entry date'),...['posts','followers','likes','comments','shares','reach','impressions'].map(k=>num(k,k[0].toUpperCase()+k.slice(1)))]},
+  'video-projects':{label:'Video production',singular:'Video project',icon:'film',group:'Media studio',fields:[title(),notes(),client(),employee(),project(),status(['pending','editing','under_review','revision','delivered']),num('progress','Progress (%)',100),date(),f('deliveryUrl','Delivery URL','url')]},
+  'media-reports':{label:'Media & reporters',singular:'Media report',icon:'newspaper',group:'Media studio',fields:[title('Headline'),f('category','Beat / category','select',{options:['news','interview','event','field_report','article']}),f('location','Location'),notes(),employee(),client(),date('reportDate','Report date'),f('url','Media URL','url'),status(['draft','submitted','approved','revision'])]},
+  'work-reports':{label:'Daily work reports',singular:'Work report',icon:'file-lines',group:'Workspace',fields:[title('Summary'),date('reportDate','Report date'),num('tasksCompleted','Tasks completed'),num('postsCreated','Posts created'),f('description','Work details','textarea'),f('blockers','Blockers','textarea'),f('nextPlan','Next day plan','textarea')]},
+  tickets:{label:'IT support',singular:'Support ticket',icon:'headset',group:'Workspace',fields:[title(),notes(),priority(),employee(),status(['open','in_progress','escalated','resolved','closed']),f('resolution','Resolution notes','textarea')]},
+  contracts:{label:'Contracts & quotations',singular:'Contract / quotation',icon:'file-signature',group:'Business',fields:[title(),client(),f('kind','Type','select',{options:['quotation','contract']}),num('amount','Value (INR)'),date('validUntil','Valid until'),status(['draft','sent','accepted','expired']),notes()]},
+  communications:{label:'Client communications',singular:'Communication',icon:'comments',group:'Business',fields:[title('Subject'),client(),f('channel','Channel','select',{options:['call','email','meeting','note']}),date('contactDate','Contact date'),notes()]},
+  invoices:{label:'Invoices',singular:'Invoice',icon:'file-invoice-dollar',group:'Finance',fields:[title('Invoice description'),client(),num('amount','Invoice total (INR)'),date('issuedDate','Issued date'),date('dueDate','Due date'),status(['draft','sent','cancelled']),notes()]},
+  expenses:{label:'Expenses',singular:'Expense',icon:'wallet',group:'Finance',fields:[title(),f('category','Category','select',{options:['infrastructure','software','travel','marketing','utilities','other']}),num('amount','Amount (INR)'),f('vendor','Vendor'),date('expenseDate','Expense date'),notes()]},
+  salaries:{label:'Payroll',singular:'Salary record',icon:'money-check-dollar',group:'Finance',fields:[title('Payroll description'),f('assignedTo','Employee','relation',{relation:'employees',required:true}),f('month','Payroll month','month',{required:true}),num('basic','Basic salary (INR)'),num('allowances','Allowances (INR)'),num('deductions','Deductions (INR)')]},
+  performance:{label:'Performance',singular:'Performance review',icon:'award',group:'People',fields:[title('Review title'),f('assignedTo','Employee','relation',{relation:'employees',required:true}),f('month','Review month','month',{required:true}),num('quality','Quality score',100),num('delivery','Delivery score',100),num('teamwork','Teamwork score',100),notes()]},
+  announcements:{label:'Announcements',singular:'Announcement',icon:'bullhorn',group:'Workspace',fields:[title(),notes(),date('expiresAt','Expires on')]}
+}
+export const roleNames=['Super Admin','Administration','Senior Manager','HR Manager','IT Manager','Project Manager','Social Media Manager','Social Media Handler','Media Person','Video Editor','Employee','Accountant']
+export const recordPrefixes={tasks:'TSK-',projects:'PRJ-',clients:'CLI-','social-accounts':'SOC-','facebook-pages':'FB-','social-posts':'POST-','social-metrics':'MET-','video-projects':'VID-','media-reports':'MED-','work-reports':'WRK-',tickets:'TKT-',contracts:'CON-',communications:'COM-',invoices:'INV-',expenses:'EXP-',salaries:'SAL-',performance:'PRF-',announcements:'ANN-'}
+const all=Object.keys(modules)
+export const defaultAccess={
+  'Super Admin':{read:all,write:all,manage:all},
+  Administration:{read:['tasks','projects','work-reports','performance'],write:[],manage:[]},
+  'Senior Manager':{read:all.filter(k=>!['salaries','expenses','invoices'].includes(k)),write:['tasks','projects','social-posts','work-reports','announcements','performance','media-reports','video-projects'],manage:['tasks','projects','social-posts','work-reports','performance','media-reports','video-projects']},
+  'HR Manager':{read:['performance','work-reports','announcements','salaries','tasks','projects'],write:['performance','announcements','work-reports'],manage:['performance']},
+  'IT Manager':{read:['tickets','tasks','projects','announcements','work-reports'],write:['tickets','tasks','work-reports'],manage:['tickets']},
+  'Project Manager':{read:['tasks','projects','clients','work-reports','announcements'],write:['tasks','projects','work-reports'],manage:['tasks','projects']},
+  'Social Media Manager':{read:['social-accounts','facebook-pages','social-posts','social-metrics','tasks','projects','work-reports','announcements'],write:['social-accounts','facebook-pages','social-posts','social-metrics','work-reports'],manage:['social-accounts','facebook-pages','social-posts','social-metrics']},
+  'Social Media Handler':{read:['social-accounts','facebook-pages','social-posts','social-metrics','tasks','work-reports','announcements'],write:['social-posts','social-metrics','work-reports','tasks'],manage:[]},
+  'Media Person':{read:['media-reports','tasks','projects','work-reports','announcements'],write:['media-reports','tasks','work-reports'],manage:[]},
+  'Video Editor':{read:['video-projects','tasks','projects','work-reports','announcements'],write:['video-projects','tasks','work-reports'],manage:[]},
+  Employee:{read:['tasks','projects','tickets','work-reports','announcements','performance'],write:['tasks','tickets','work-reports'],manage:[]},
+  Accountant:{read:['invoices','expenses','salaries','clients','contracts','communications','announcements','work-reports'],write:['invoices','expenses','salaries','clients','contracts','communications','work-reports'],manage:['invoices','expenses','salaries','clients','contracts','communications']}
+}

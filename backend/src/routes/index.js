@@ -1,0 +1,15 @@
+import { Router } from 'express';
+import { authenticate } from '../middleware/auth.js';
+import auth from './auth.js';
+import employees from './employees.js';
+import attendance from './attendance.js';
+import records from './records.js';
+import admin from './admin.js';
+const router = Router();
+router.use('/auth', auth);
+router.use(authenticate);
+router.use('/employees', employees);
+router.use('/attendance', attendance);
+router.use('/records/:module', records);
+router.use(admin);
+export default router;

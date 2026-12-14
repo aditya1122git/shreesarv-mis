@@ -1,0 +1,55 @@
+import helmet from 'helmet';
+import { config, isAllowedOrigin } from '../config/index.js';
+import { fail } from '../utils/helpers.js';
+import rateLimit from 'express-rate-limit';
+export const securityHeaders = helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      imgSrc: ["'self'", 'data:', 'blob:'],
+      fontSrc: ["'self'"],
+      connectSrc: ["'self'"],
+      upgradeInsecureRequests: config.production ? [] : null
+    }
+  }
+});
+export function requestOrigin(req, res, next) {
+  res.set('Cache-Control', 'no-store');
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+    const origin = req.get('origin');
+    if (origin && !isAllowedOrigin(req, origin) || req.get('sec-fetch-site') === 'cross-site') {
+      return next(fail(403, 'Request origin is not permitted.'));
+    }
+  }
+  next();
+}
+const options = {
+  standardHeaders: 'draft-7',
+  legacyHeaders: false
+};
+export const loginLimit = rateLimit({
+  ...options,
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  message: {
+    message: 'Too many login attempts. Try again in 15 minutes.'
+  }
+});
+export const captchaLimit = rateLimit({
+  ...options,
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  message: {
+    message: 'Too many CAPTCHA requests. Please try again later.'
+  }
+});
+export const apiLimit = rateLimit({
+  ...options,
+  windowMs: 60 * 1000,
+  limit: 300,
+  message: {
+    message: 'Too many requests. Please wait a minute.'
+  }
+});

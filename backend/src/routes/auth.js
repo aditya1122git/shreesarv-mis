@@ -1,0 +1,14 @@
+import { Router } from 'express';
+import { authenticate } from '../middleware/auth.js';
+import { wrap } from '../utils/helpers.js';
+import { issueCaptcha } from '../utils/captcha.js';
+import { signIn, getCurrentUser, signOut, updateProfile, changePassword } from '../controllers/authController.js';
+import { loginLimit, captchaLimit } from '../middleware/security.js';
+const router = Router();
+router.get('/captcha', captchaLimit, wrap(issueCaptcha));
+router.post('/login', loginLimit, wrap(signIn));
+router.get('/me', authenticate, getCurrentUser);
+router.post('/logout', authenticate, wrap(signOut));
+router.patch('/profile', authenticate, wrap(updateProfile));
+router.post('/password', authenticate, wrap(changePassword));
+export default router;

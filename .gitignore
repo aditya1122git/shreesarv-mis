@@ -1,0 +1,19 @@
+node_modules/
+**/node_modules/
+frontend/dist/
+.env
+*.local
+.reference/
+.cache/
+.npm-cache/
+backend/uploads/*
+!backend/uploads/.gitkeep
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Generated account credentials (never publish)
+backend/private/

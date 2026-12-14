@@ -1,0 +1,32 @@
+import { createContext, useContext, useState, useCallback } from 'react';
+const Context = createContext(null);
+export const useApp = () => useContext(Context);
+export function AppProvider({
+  user,
+  setUser,
+  children
+}) {
+  const [toast, setToast] = useState(null);
+  const notify = useCallback(text => {
+    setToast(text);
+    setTimeout(() => setToast(null), 4500);
+  }, []);
+  const admin = user.role === 'Super Admin',
+    monitor = user.role === 'Administration',
+    hr = ['Super Admin', 'HR Manager'].includes(user.role);
+  const canRead = k => admin || user.access?.read?.includes(k);
+  const canWrite = k => !monitor && (admin || user.access?.write?.includes(k));
+  const canManage = k => admin || user.access?.manage?.includes(k);
+  return <Context.Provider value={{
+    user,
+    setUser,
+    notify,
+    admin,
+    hr,
+    monitor,
+    canRead,
+    canWrite,
+    canManage
+  }}>{children}{toast && <div className="app-toast" role="status"><IconCheck /> {toast}<button onClick={() => setToast(null)} aria-label="Dismiss notification">×</button></div>}</Context.Provider>;
+}
+const IconCheck = () => <i className="fa-solid fa-circle-check" aria-hidden="true" />;

@@ -1,0 +1,103 @@
+import { useEffect, useRef, useState } from 'react';
+export const Icon = ({
+  name,
+  ...props
+}) => <i aria-hidden="true" className={`fa-solid fa-${name}`} {...props} />;
+export const Badge = ({
+  value
+}) => <span className={`status status-${String(value).replaceAll(' ', '_')}`}>{String(value || '—').replaceAll('_', ' ')}</span>;
+export const Avatar = ({
+  name = '',
+  small = false
+}) => <span className={`avatar ${small ? 'avatar-sm' : ''}`}>{name.split(' ').slice(0, 2).map(s => s[0]).join('') || 'SS'}</span>;
+export function Loading() {
+  return <div className="loading"><span className="spinner-border spinner-border-sm" /> Loading your workspace…</div>;
+}
+export function ErrorBox({
+  error,
+  retry
+}) {
+  return <div className="alert alert-danger d-flex align-items-center justify-content-between" role="alert"><span><Icon name="circle-exclamation" /> {error.message || error}</span>{retry && <button className="btn btn-sm btn-outline-danger" onClick={retry}>Retry</button>}</div>;
+}
+export function Empty({
+  title = 'Nothing here yet',
+  text = 'Your records will appear here.',
+  action
+}) {
+  return <div className="empty"><span className="empty-icon"><Icon name="layer-group" /></span><h3>{title}</h3><p>{text}</p>{action}</div>;
+}
+export function Modal({
+  title,
+  children,
+  onClose,
+  wide = false
+}) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const previous = document.activeElement,
+      overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const container = ref.current;
+    container?.focus();
+    function key(e) {
+      if (e.key === 'Escape') onClose();
+      if (e.key === 'Tab') {
+        const elements = container.querySelectorAll('button:not([disabled]), input:not([disabled]), textarea, select, a[href]');
+        const first = elements[0],
+          last = elements[elements.length - 1];
+        if (e.shiftKey && (document.activeElement === first || document.activeElement === container)) {
+          last?.focus();
+          e.preventDefault();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          first?.focus();
+          e.preventDefault();
+        }
+      }
+    }
+    document.addEventListener('keydown', key);
+    return () => {
+      document.body.style.overflow = overflow;
+      document.removeEventListener('keydown', key);
+      previous?.focus();
+    };
+  }, [onClose]);
+  return <div className="modal-shade" onMouseDown={e => {
+    if (e.target === e.currentTarget) onClose();
+  }}><section className={`dialog ${wide ? 'dialog-wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}><div className="dialog-head"><h2>{title}</h2><button className="icon-btn" aria-label="Close dialog" onClick={onClose}><Icon name="xmark" /></button></div>{children}</section></div>;
+}
+export function PageHead({
+  eyebrow,
+  title,
+  description,
+  children
+}) {
+  return <div className="page-head"><div><div className="eyebrow">{eyebrow || 'SHREESARV OFFICE MIS'}</div><h1>{title}</h1>{description && <p>{description}</p>}</div><div className="head-actions">{children}</div></div>;
+}
+export function Stat({
+  title,
+  value,
+  icon,
+  detail,
+  tone = 'blue'
+}) {
+  return <article className="stat-card"><div className={'stat-icon ' + tone}><Icon name={icon} /></div><span className="stat-label">{title}</span><strong className={String(value).includes('\u20b9') ? 'stat-currency' : ''}>{value ?? '\u2014'}</strong><small>{detail}</small></article>;
+}
+export function Confirm({
+  title,
+  text,
+  onConfirm,
+  onClose
+}) {
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState(null);
+  return <Modal title={title} onClose={onClose}><p>{text}</p>{error && <ErrorBox error={error} />}<div className="dialog-actions"><button className="btn btn-light" onClick={onClose}>Cancel</button><button className="btn btn-danger" disabled={busy} onClick={async () => {
+        setBusy(true);
+        try {
+          await onConfirm();
+          onClose();
+        } catch (e) {
+          setError(e);
+          setBusy(false);
+        }
+      }}>{busy ? 'Working…' : 'Confirm'}</button></div></Modal>;
+}

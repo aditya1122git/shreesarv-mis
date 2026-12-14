@@ -1,0 +1,11 @@
+**/node_modules
+frontend/dist
+.env
+.reference
+.cache
+.npm-cache
+.git
+backend/uploads
+**/*.db*
+
+backend/private
