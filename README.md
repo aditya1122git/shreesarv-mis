@@ -86,13 +86,10 @@ From the project directory on the VPS:
 
 ```sh
 docker compose config --quiet
-docker compose build mis
-docker compose up -d --no-build --pull never
+docker compose up -d --build
 docker compose logs -f mis
 ```
 
 The Compose project and image are named shreesarv_mis. Uploads and private files use persistent local volumes. If migrating an existing Compose deployment with a different project name, retain that project name with `docker compose -p OLD_PROJECT_NAME ...` to reuse its existing volumes. Do not remove volumes when updating the application.
-
-The image is built locally from Dockerfile, not published to Docker Hub. `pull_policy: build` tells Compose to build it from source during normal startup. If a hosting panel forces an image pull or skips building, use the explicit build/start commands above through SSH. The VPS project directory must contain the complete source, Dockerfile, package-lock.json and .env; uploading only docker-compose.yml is insufficient.
 
 The Docker container is named shreesarv_mis. Run only one local npm start instance on port 5000. If it is already occupied, stop your existing Shreesarv backend terminal with Ctrl+C before starting it again. On the VPS use Docker host port 5003 as described above.
