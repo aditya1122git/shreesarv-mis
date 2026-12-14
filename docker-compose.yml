@@ -6,6 +6,7 @@ services:
       context: .
       dockerfile: Dockerfile
     image: shreesarv_mis:latest
+    pull_policy: build
     container_name: shreesarv_mis
     restart: unless-stopped
     init: true
