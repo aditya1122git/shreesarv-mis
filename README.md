@@ -78,6 +78,18 @@ The interface follows the supplied Shreesarv portal screenshots: deep navy backg
 
 ## Hostinger VPS ports
 
-Node runs on port 5000 inside the container. docker-compose.yml publishes 127.0.0.1:5003:5000 on the VPS, so existing host applications on ports 5000, 5001 and 5002 are unaffected. Nginx forwards the MIS domain to 127.0.0.1:5003. See DEPLOYMENT.md and deploy/nginx.conf.
+Node runs on port 5000 inside the container. docker-compose.yml publishes 127.0.0.1:5003:5000 on the VPS, so existing host applications on ports 5000, 5001 and 5002 are unaffected. Nginx forwards the MIS domain to 127.0.0.1:5003; use deploy/nginx.conf as the template.
+
+Compose reads MONGODB_URI, MONGODB_DB and JWT_SECRET_KEY from the root .env and requires the URI and secret before starting. It sets production mode and internal port 5000 explicitly. Keep PORT=5000 in .env for local startup; the VPS mapping stays 5003 independently.
+
+From the project directory on the VPS:
+
+```sh
+docker compose config --quiet
+docker compose up -d --build
+docker compose logs -f mis
+```
+
+The Compose project and image are named shreesarv_mis. Uploads and private files use persistent local volumes. If migrating an existing Compose deployment with a different project name, retain that project name with `docker compose -p OLD_PROJECT_NAME ...` to reuse its existing volumes. Do not remove volumes when updating the application.
 
 The Docker container is named shreesarv_mis. Run only one local npm start instance on port 5000. If it is already occupied, stop your existing Shreesarv backend terminal with Ctrl+C before starting it again. On the VPS use Docker host port 5003 as described above.
