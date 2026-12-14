@@ -3,7 +3,7 @@ import { Captcha } from '../models/index.js';
 import { config } from '../config/index.js';
 import { fail } from './helpers.js';
 const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-// Draw glyph outlines rather than embedding the answer as selectable SVG text.
+// Render outlines so the code is not exposed as selectable SVG text.
 const glyphs = {
   A: '01110/10001/10001/11111/10001/10001/10001',
   B: '11110/10001/10001/11110/10001/10001/11110',
@@ -48,7 +48,7 @@ const cookieOptions = () => ({
   secure: config.production,
   path: '/api/auth'
 });
-const digest = (id, answer) => crypto.createHmac('sha256', config.secret).update(`${id}:${answer.trim().toUpperCase()}`).digest('hex');
+const digest = (id, answer) => crypto.createHmac('sha256', config.secret).update(`${id}:${answer.trim()}`).digest('hex');
 export async function issueCaptcha(req, res) {
   const previous = req.cookies.mis_captcha;
   if (typeof previous === 'string' && /^[a-f0-9]{48}$/.test(previous)) await Captcha.deleteOne({
@@ -64,9 +64,7 @@ export async function issueCaptcha(req, res) {
     answerHash: digest(id, answer),
     expiresAt
   });
-  const lines = Array.from({
-    length: 7
-  }, () => `<path d="M${crypto.randomInt(260)} ${crypto.randomInt(80)} Q${crypto.randomInt(260)} ${crypto.randomInt(80)} ${crypto.randomInt(260)} ${crypto.randomInt(80)}" fill="none" stroke="${crypto.randomInt(2) ? '#bdd5f3' : '#f6cda1'}" stroke-width="1.5"/>`).join('');
+  const lines = Array.from({ length: 7 }, () => `<path d="M${crypto.randomInt(260)} ${crypto.randomInt(80)} Q${crypto.randomInt(260)} ${crypto.randomInt(80)} ${crypto.randomInt(260)} ${crypto.randomInt(80)}" fill="none" stroke="${crypto.randomInt(2) ? '#bdd5f3' : '#f6cda1'}" stroke-width="1.5"/>`).join('');
   const letters = [...answer].map(drawGlyph).join('');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="260" height="80" viewBox="0 0 260 80"><rect width="260" height="80" rx="10" fill="#edf6ff"/>${letters}${lines}</svg>`;
   res.cookie('mis_captcha', id, {

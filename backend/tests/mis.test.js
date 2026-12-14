@@ -48,7 +48,9 @@ test('Login CAPTCHA rejects missing, wrong, expired, replayed and cross-browser 
   const old=await challenge(guest);c=await challenge(guest)
   assert.equal(await Captcha.exists({_id:old.id}),null)
   await request(app).post('/api/auth/login').send({...credentials,captchaId:c.id,captchaAnswer:c.answer}).expect(400)
-  await guest.post('/api/auth/login').send({...credentials,captchaId:c.id,captchaAnswer:c.answer.toLowerCase()}).expect(200)
+  await guest.post('/api/auth/login').send({...credentials,captchaId:c.id,captchaAnswer:c.answer.toLowerCase()}).expect(400)
+  c=await challenge(guest)
+  await guest.post('/api/auth/login').send({...credentials,captchaId:c.id,captchaAnswer:c.answer}).expect(200)
   await guest.post('/api/auth/login').set('Cookie',c.cookie).send({...credentials,captchaId:c.id,captchaAnswer:c.answer}).expect(400)
 })
 

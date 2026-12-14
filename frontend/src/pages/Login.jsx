@@ -92,10 +92,9 @@ export default function Login({
               <div className="captcha-challenge">
                 {captcha ? <img src={captcha.image} alt="CAPTCHA image with five letters and numbers" width="156" height="48" /> : <div className="captcha-placeholder" role="status">{captchaLoading ? 'Loading code...' : 'Code unavailable'}</div>}
                 <button type="button" className="captcha-refresh" disabled={captchaLoading || busy} onClick={refreshCaptcha} aria-label="Refresh CAPTCHA" title="Get a new code"><Icon name="arrows-rotate" /></button>
-                <input id="captcha-answer" className="form-control" placeholder="Enter code" aria-label="Five-character CAPTCHA code" value={captchaAnswer} onChange={e => setCaptchaAnswer(e.target.value.toUpperCase())} autoComplete="off" spellCheck={false} autoCapitalize="characters" minLength={5} maxLength={5} aria-describedby="captcha-help" required disabled={captchaLoading || !captcha} />
+                <input id="captcha-answer" className="form-control" placeholder="Enter code" aria-label="Five-character CAPTCHA code" value={captchaAnswer} onChange={e => setCaptchaAnswer(e.target.value)} autoComplete="off" autoCorrect="off" spellCheck={false} autoCapitalize="none" minLength={5} maxLength={5} required disabled={captchaLoading || !captcha} />
               </div>
               {captchaError && <ErrorBox error={captchaError} retry={refreshCaptcha} />}
-              <small id="captcha-help" className="captcha-help">Valid for 5 minutes. Letters are not case-sensitive.</small>
             </div>
             <button className="btn btn-primary login-submit" disabled={busy || captchaLoading || !captcha}>{busy ? 'Signing in...' : 'Sign in securely'}</button>
           </form>
