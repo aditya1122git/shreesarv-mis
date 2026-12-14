@@ -16,7 +16,7 @@ services:
       MONGODB_DB: ${MONGODB_DB:-shreesarv_mis}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set in .env}
     ports:
-      - "127.0.0.1:5003:5000"
+      - "${PORT:-5003}:5000"
     volumes:
       - mis_uploads:/app/backend/uploads
       - mis_private:/app/backend/private

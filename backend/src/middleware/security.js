@@ -11,7 +11,7 @@ export const securityHeaders = helmet({
       imgSrc: ["'self'", 'data:', 'blob:'],
       fontSrc: ["'self'"],
       connectSrc: ["'self'"],
-      upgradeInsecureRequests: config.production ? [] : null
+      upgradeInsecureRequests: null
     }
   }
 });
