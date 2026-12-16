@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, today } from '../api.js';
 import { useApp } from '../context.jsx';
-import { dailyReportCounters, reportKind, workCounters } from '../../../shared/workflows.js';
+import { dailyReportCounters, reportKind, workCounters } from '../../../shared/modules.js';
 import { Modal, ErrorBox } from './UI.jsx';
 export default function WorkReportForm({
   record,

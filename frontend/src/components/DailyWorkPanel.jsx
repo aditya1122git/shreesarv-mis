@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, day } from '../api.js';
 import { useApp } from '../context.jsx';
-import { dailyReportCounters, reportKind } from '../../../shared/workflows.js';
+import { dailyReportCounters, reportKind } from '../../../shared/modules.js';
 import { Icon, ErrorBox, Loading, Empty } from './UI.jsx';
 import WorkReportForm from './WorkReportForm.jsx';
 export default function DailyWorkPanel() {

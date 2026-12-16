@@ -38,8 +38,28 @@ export function recordSchema(key) {
   const shape = {};
   for (const field of modules[key].fields) {
     let rule;
-    if (field.type === 'number') rule = z.coerce.number().min(field.min ?? 0).max(field.max ?? 1e12);else if (field.type === 'select') rule = z.enum(field.options);else if (field.type === 'relation') rule = id;else if (field.type === 'multirelation') rule = z.array(id).max(100).refine(values => new Set(values).size === values.length, 'Duplicate team member');else if (field.type === 'time') rule = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);else if (field.type === 'date') rule = date;else if (field.type === 'month') rule = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);else if (field.type === 'email') rule = z.email();else if (field.type === 'url') rule = z.url().refine(s => /^https?:\/\//i.test(s), 'Only HTTP or HTTPS URLs are allowed');else rule = z.string().trim().max(field.type === 'textarea' ? 10000 : 300).min(field.required ? 1 : 0);
-    if ((key === 'work-reports' && ['tasksCompleted','postsCreated','postsPublished','videosCompleted','videosReceived','videosEdited','videosDelivered'].includes(field.key)) || key === 'social-metrics' && field.type === 'number') rule = rule.int();
+    if (field.type === 'checkbox') rule = z.boolean();else if (field.type === 'socialchannels') {
+      const count = z.coerce.number().int().min(0).max(1e12).optional();
+      const channel = z.object({
+        username: z.string().trim().max(100).optional(),
+        postUrl: z.url().refine(value => /^https?:\/\//i.test(value)).optional(),
+        likes: count,
+        comments: count,
+        shares: count,
+        reach: count,
+        quotes: count,
+        notes: z.string().max(1000).optional()
+      }).strict();
+      rule = z.object({
+        Facebook: channel.optional(),
+        Instagram: channel.optional(),
+        X: channel.optional()
+      }).strict();
+    } else if (field.type === 'number') rule = z.coerce.number().min(field.min ?? 0).max(field.max ?? 1e12);else if (field.type === 'select') rule = z.enum(field.options);else if (field.type === 'relation') rule = id;else if (field.type === 'multirelation') rule = z.array(id).max(100).refine(values => new Set(values).size === values.length, 'Duplicate team member');else if (field.type === 'time') rule = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);else if (field.type === 'date') rule = date;else if (field.type === 'month') rule = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);else if (field.type === 'email') rule = z.email();else if (field.type === 'url') rule = z.url().refine(s => /^https?:\/\//i.test(s), 'Only HTTP or HTTPS URLs are allowed');else rule = z.string().trim().max(field.type === 'textarea' ? 10000 : 300).min(field.required ? 1 : 0);
+    if (key === 'work-reports' && ['tasksCompleted', 'postsCreated', 'postsPublished', 'videosCompleted', 'videosReceived', 'videosEdited', 'videosDelivered'].includes(field.key) || key === 'social-metrics' && field.type === 'number') rule = rule.int();
+    if (key === 'media-reports' && field.key === 'videosDelivered') rule = rule.int();
+    if (['video-projects', 'video-logs'].includes(key) && ['revisionCount', 'videosReceived', 'videosEdited', 'videosDelivered', 'revisionsDone'].includes(field.key)) rule = rule.int();
+    if (field.key === 'duration') rule = rule.regex(/^(?:[0-9]{1,3}:[0-5][0-9](?::[0-5][0-9])?|[0-9]+(?:\.[0-9]+)?\s*(?:s|sec|secs|m|min|mins|h|hr|hrs))?$/i, 'Use a duration such as 01:30 or 45s.');
     shape[field.key] = field.required ? rule : rule.optional();
   }
   return z.object(shape).strict();

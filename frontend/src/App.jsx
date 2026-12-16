@@ -35,7 +35,7 @@ function Shell() {
     setResults(null);
   }, [location.pathname]);
   const groups = ['Workspace', 'People', 'Business', 'Media studio', 'Finance'];
-  const links = Object.entries(modules).filter(([key]) => canRead(key));
+  const links = Object.entries(modules).filter(([key,m]) => !m.internal && canRead(key));
   const current = links.find(([key]) => location.pathname === `/modules/${key}`)?.[1]?.label || {
     '/': 'Overview',
     '/employees': 'Employees',

@@ -1148,3 +1148,61 @@ test('Workflow permission upgrade runs once without reseeding users or resetting
  await Role.updateOne({_id:role._id},{$pull:{read:'social-metrics'}});await upgradeWorkflowAccess();assert.equal((await Role.findById(role._id)).read.includes('social-metrics'),false);assert.equal(await User.countDocuments(),userCount);
  await Role.updateOne({_id:role._id},{$set:original});
 });
+
+
+test('Deploy 4 editor metadata and project-wise logs preserve ownership and manager decisions',async()=>{
+ const person=(await admin.post('/api/employees').send({name:'Reference Four Editor',email:'reference.four.editor@integration.test',role:'Video Editor',password:'ReferenceFour@Test123'}).expect(201)).body;
+ const editor=request.agent(app);await signIn(editor,{identifier:person.employeeCode,password:'ReferenceFour@Test123'});
+ const project=(await admin.post('/api/records/video-projects').send({title:'Reference Four Reel',assignedTo:person._id,status:'assigned',videoType:'Reel / Short',platform:'Instagram / FB Reel',duration:'01:30',rawVideoUrl:'https://drive.google.com/raw',revisionCount:0,qualityRating:4.5}).expect(201)).body;
+ await editor.patch('/api/records/video-projects/'+project._id).send({status:'editing_completed',duration:'45s',editedVideoUrl:'https://example.com/edited.mp4',editorNotes:'Captions complete',revisionCount:2}).expect(200);
+ await editor.patch('/api/records/video-projects/'+project._id).send({qualityRating:5}).expect(403);
+ await editor.patch('/api/records/video-projects/'+project._id).send({status:'approved'}).expect(403);
+ const batch=(await editor.post('/api/records/video-logs/bulk').send({entryDate:today(),entries:[{title:'Reference Four Reel',videoProject:project._id,description:'Cuts and captions',videosReceived:3,videosEdited:2,videosDelivered:1,revisionsDone:2,editingHours:2.5,duration:'45s',status:'delivered'}]}).expect(201)).body;
+ assert.equal(batch.created,1);const log=batch.rows[0];assert.equal(String(log.assignedTo),person._id);
+ await other.get('/api/records/video-logs/'+log._id).expect(403);
+ const anotherEditor=request.agent(app);await signIn(anotherEditor,{identifier:'daily.video.editor@integration.test',password:'VideoDaily@Test123'});await anotherEditor.get('/api/records/video-logs/'+log._id).expect(404);
+ await editor.patch('/api/records/video-logs/'+log._id).send({editingHours:3,videosEdited:3}).expect(200);
+ await editor.patch('/api/records/video-logs/'+log._id).send({assignedTo:peer._id}).expect(403);
+ await editor.patch('/api/records/video-logs/'+log._id).send({qualityRating:5}).expect(403);
+ const own=(await editor.get('/api/work-monitoring?period=daily&to='+today()).expect(200)).body.rows[0];assert.equal(own.editorLogs,1);assert.equal(own.editingHours,3);assert.equal(own.loggedVideosEdited,3);assert.equal(own.videosEdited,0);
+ const before=await Record.countDocuments({module:'video-logs'});
+ await editor.post('/api/records/video-logs/bulk').send({entryDate:today(),entries:[{title:'Valid first row',description:'Valid',editingHours:1},{title:'Invalid row',description:'Invalid',editingHours:25}]}).expect(400);
+ assert.equal(await Record.countDocuments({module:'video-logs'}),before);
+ await editor.post('/api/records/video-logs/bulk').send({entryDate:today(),entries:[{title:'Cross employee',description:'No',assignedTo:peer._id}]}).expect(403);
+ await editor.post('/api/records/video-logs/bulk').send({entryDate:today(),entries:[{title:'Fraction',description:'No',videosEdited:1.5}]}).expect(400);
+ await editor.delete('/api/records/video-logs/'+log._id).expect(200);assert.equal((await editor.get('/api/records/video-logs').expect(200)).body.total,0);
+ const manual=(await editor.post('/api/records/video-projects').send({title:'Own manual video project',status:'assigned',clientName:'Internal brand',duration:'02:30'}).expect(201)).body;assert.equal(String(manual.assignedTo),person._id);
+ await editor.patch('/api/records/video-projects/'+manual._id).send({title:'Own updated brief',clientName:'Updated brand'}).expect(200);
+ await editor.post('/api/records/video-projects').send({title:'Cannot assign someone else',status:'assigned',assignedTo:peer._id}).expect(403);
+ await editor.post('/api/records/video-projects').send({title:'Cannot rate own work',status:'assigned',qualityRating:5}).expect(403);
+ await editor.get('/api/records/video-projects?platform='+encodeURIComponent('Instagram / FB Reel')).expect(200);
+});
+
+test('Deploy 4 bulk social/Page data is atomic and keeps X views, quotes and reposts separate',async()=>{
+ const person=(await admin.post('/api/employees').send({name:'Reference Four Handler',email:'reference.four.handler@integration.test',role:'Social Media Handler',password:'ReferenceFour@Test123',socialAccounts:[{platform:'X',username:'reference.four.x',url:'https://x.com/reference.four.x'}]}).expect(201)).body;
+ const actor=request.agent(app);await signIn(actor,{identifier:person.employeeCode,password:'ReferenceFour@Test123'});
+ const page=(await admin.post('/api/records/facebook-pages').send({title:'Extended Page',pageId:'12345678',username:'extended.page',status:'active',assignedTo:person._id,location:'Patna',websiteUrl:'https://example.com',contactEmail:'page@example.com',contactPhone:'1234567890',language:'English',engagementRate:5.5,verified:true,bio:'Page description'}).expect(201)).body;
+ const batch=(await actor.post('/api/records/social-metrics/bulk').send({entryDate:today(),entries:[{account:person.socialAccounts[0]._id,posts:2,views:150,quotes:4,reposts:8,reach:20,impressions:50},{page:page._id,posts:1,shares:5,reach:200,followers:99}]}).expect(201)).body;
+ assert.equal(batch.created,2);assert.equal(batch.rows[0].data.platform,'X');assert.equal(batch.rows[1].data.url,'https://www.facebook.com/extended.page');
+ const summary=(await actor.get('/api/records/social-metrics/summary').expect(200)).body;assert.equal(summary.totals.views,150);assert.equal(summary.totals.quotes,4);assert.equal(summary.totals.reposts,8);assert.equal(summary.daily.find(row=>row._id.platform==='X').views,150);
+ const before=await Record.countDocuments({module:'social-metrics',assignedTo:person._id});
+ await actor.post('/api/records/social-metrics/bulk').send({entryDate:today(),entries:[{account:person.socialAccounts[0]._id,views:100},{account:person.socialAccounts[0]._id,views:-1}]}).expect(400);
+ assert.equal(await Record.countDocuments({module:'social-metrics',assignedTo:person._id}),before);
+ await other.post('/api/records/social-metrics/bulk').send({entryDate:today(),entries:[{page:page._id,reach:999}]}).expect(403);
+ await admin.patch('/api/records/facebook-pages/'+page._id).send({verified:'false'}).expect(400);
+ await admin.patch('/api/records/facebook-pages/'+page._id).send({engagementRate:101}).expect(400);
+});
+
+test('Deploy 4 media topics and platform coverage remain structured, validated and scoped',async()=>{
+ const person=(await admin.post('/api/employees').send({name:'Reference Four Reporter',email:'reference.four.reporter@integration.test',role:'Media Person',password:'ReferenceFour@Test123'}).expect(201)).body;
+ const actor=request.agent(app);await signIn(actor,{identifier:person.employeeCode,password:'ReferenceFour@Test123'});
+ const report=(await actor.post('/api/records/media-reports').send({title:'Reference Four Topic',category:'news_story',reportDate:today(),status:'submitted',location:'Buxar',videosDelivered:2,socialChannels:{Instagram:{username:'reporter',postUrl:'https://instagram.com/p/example',likes:10,comments:3,shares:2,reach:50},X:{username:'reporter',likes:4,comments:1,quotes:2,shares:3,reach:100}}}).expect(201)).body;
+ assert.equal(report.data.videosDelivered,2);const summary=(await actor.get('/api/records/media-reports/summary').expect(200)).body;assert.equal(summary.totals.videosDelivered,2);assert.equal(summary.coverage.find(row=>row._id==='X').quotes,2);
+ await other.get('/api/records/media-reports/'+report._id).expect(403);
+ const anotherReporter=request.agent(app);await signIn(anotherReporter,{identifier:'media.metrics.new@integration.test',password:'MediaDaily@Test123'});await anotherReporter.get('/api/records/media-reports/'+report._id).expect(404);
+ await actor.patch('/api/records/media-reports/'+report._id).send({socialChannels:{X:{postUrl:'javascript:alert(1)'}}}).expect(400);
+ await actor.patch('/api/records/media-reports/'+report._id).send({socialChannels:{X:{likes:-1}}}).expect(400);
+ assert.equal((await actor.get('/api/records/media-reports?coveragePlatform=X').expect(200)).body.total,1);
+ assert.equal((await actor.get('/api/records/media-reports?coveragePlatform=Facebook').expect(200)).body.total,0);
+ await actor.get('/api/records/media-reports/export/excel').expect(200);
+});

@@ -102,3 +102,5 @@ The Docker container is named shreesarv_mis. Run only one local npm start instan
 ## Legacy page comparison
 
 See [LEGACY_PARITY.md](LEGACY_PARITY.md) for the 29-page workflow mapping, restored daily social/video reports, account ownership rules, performance scoring and deliberate provider exclusions. Employee/card directory, finance ledger, studio rosters and system/interface pages use the current MIS theme. Email/SMS OTP is skipped by request.
+
+Deploy 4 adds project-wise video logs and bulk daily entry, extended Facebook Page details and media social coverage. Report/workflow constants now live in `shared/modules.js`; password rules remain in `shared/password.js`. See the deploy 4 section in LEGACY_PARITY.md for the comparison and access rules.

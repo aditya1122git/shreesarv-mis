@@ -1,8 +1,10 @@
+import mongoose from 'mongoose';
+import { prepareVideoLog } from '../utils/videoLogs.js';
 import { preparePerformanceReview } from '../utils/performance.js';
 import { z } from 'zod';
 import { today } from '../utils/helpers.js';
 import { assignedMetricAccounts, prepareSocialMetric } from '../utils/socialMetrics.js';
-import { modules, recordPrefixes } from '../../../shared/modules.js';
+import { modules, recordPrefixes, videoEditorFields } from '../../../shared/modules.js';
 import { Record, User, Audit, Notification, nextCode } from '../models/index.js';
 import { fail, validId, audit } from '../utils/helpers.js';
 import { isMonitor, canRead, canManage, scope } from '../middleware/authorization.js';
@@ -86,10 +88,21 @@ function query(req) {
   };
   for (const field of ['category', 'mediaType']) if (req.query[field]) filter['data.' + field] = String(req.query[field]).slice(0, 100);
   if (req.query.recordId) filter._id = Record.schema.path('_id').cast(validId(String(req.query.recordId)));
-  if (req.query.platform) filter['data.platform'] = parse(z.enum(['Facebook', 'Instagram', 'X']), req.query.platform);
-  if (req.query.employee && req.module === 'work-reports') filter.$and = [{ $or: [{ assignedTo: validId(String(req.query.employee)) }, { assignedTo: { $exists: false }, createdBy: validId(String(req.query.employee)) }] }];
-  else if (req.query.employee) filter.assignedTo = User.schema.path('_id').cast(validId(String(req.query.employee)));
+  if (req.query.platform) filter['data.platform'] = parse(z.enum(modules[req.module].fields.find(field => field.key === 'platform')?.options || ['Facebook', 'Instagram', 'X']), req.query.platform);
+  if (req.query.employee && req.module === 'work-reports') filter.$and = [{
+    $or: [{
+      assignedTo: validId(String(req.query.employee))
+    }, {
+      assignedTo: {
+        $exists: false
+      },
+      createdBy: validId(String(req.query.employee))
+    }]
+  }];else if (req.query.employee) filter.assignedTo = User.schema.path('_id').cast(validId(String(req.query.employee)));
   if (req.query.account) filter['data.account'] = validId(String(req.query.account));
+  if (req.query.coveragePlatform) filter['data.socialChannels.' + parse(z.enum(['Facebook', 'Instagram', 'X']), req.query.coveragePlatform)] = {
+    $exists: true
+  };
   if (req.query.pageId) filter['data.page'] = validId(String(req.query.pageId));
   if (req.query.priority) filter['data.priority'] = parse(z.enum(['low', 'medium', 'high', 'urgent', 'critical']), req.query.priority);
   if (req.query.status) filter['data.status'] = String(req.query.status);
@@ -112,7 +125,7 @@ function query(req) {
     }];
   }
   if (req.query.from || req.query.to) {
-    const dateKey = req.module === 'work-reports' ? 'data.reportDate' : req.module === 'social-posts' ? 'data.scheduledDate' : req.module === 'social-metrics' ? 'data.entryDate' : 'createdAt';
+    const dateKey = req.module === 'media-reports' ? 'data.reportDate' : req.module === 'video-logs' ? 'data.entryDate' : req.module === 'work-reports' ? 'data.reportDate' : req.module === 'social-posts' ? 'data.scheduledDate' : req.module === 'social-metrics' ? 'data.entryDate' : 'createdAt';
     filter[dateKey] = {};
     if (req.query.from) {
       const value = parse(z.iso.date(), req.query.from);
@@ -134,7 +147,7 @@ export const exportRecords = async (req, res) => {
     const r = decorate(row, req.user);
     return {
       Code: r.code,
-      ...Object.fromEntries(fields.map(f => [f.label, f.key === 'assignedTo' ? row.assignedTo?.name || '' : Array.isArray(r.data[f.key]) ? r.data[f.key].join(', ') : r.data[f.key] ?? ''])),
+      ...Object.fromEntries(fields.map(f => [f.label, f.key === 'assignedTo' ? row.assignedTo?.name || '' : Array.isArray(r.data[f.key]) ? r.data[f.key].join(', ') : f.type === 'checkbox' ? r.data[f.key] ? 'Yes' : 'No' : f.type === 'socialchannels' ? JSON.stringify(r.data[f.key] || {}) : r.data[f.key] ?? ''])),
       ...(r.module === 'invoices' ? {
         Paid: r.paid,
         Balance: r.balance
@@ -163,15 +176,17 @@ export const listRecords = async (req, res) => {
 };
 export const createRecord = async (req, res) => {
   const manager = canManage(req.user, req.module);
-  if (['tasks', 'projects', 'video-projects', 'performance'].includes(req.module) && !manager) throw fail(403, 'Only a manager can create assignments or reviews.');
-  const input = req.module === 'social-metrics' ? await prepareSocialMetric(req, clean(req.body)) : req.body;
+  if (['tasks', 'projects', 'video-projects', 'performance'].includes(req.module) && !manager && !(req.module === 'video-projects' && req.user.role === 'Video Editor')) throw fail(403, 'Only a manager can create assignments or reviews.');
+  const input = req.module === 'social-metrics' ? await prepareSocialMetric(req, clean(req.body)) : req.module === 'video-logs' ? await prepareVideoLog(req, clean(req.body)) : req.body;
   let data = parse(recordSchema(req.module), clean(input));
-  if(req.module === 'performance') data = await preparePerformanceReview(req,data);
+  if (req.module === 'performance') data = await preparePerformanceReview(req, data);
   if (!manager && (data.team?.length || data.escalatedTo || data.editorialNotes)) throw fail(403, 'Only managers can assign teams, escalate tickets or add editorial decisions.');
   if (req.module === 'invoices' && (data.subtotal || data.tax)) data.amount = (data.subtotal || 0) + (data.tax || 0);
   if (req.module !== 'social-metrics') await validateLinks(req, data);
+  if (!manager && req.module === 'video-projects' && (['approved', 'delivered'].includes(data.status) || data.deliveryStatus === 'delivered' || data.qualityRating !== undefined || data.reviewComments)) throw fail(403, 'Only a manager can rate, approve or deliver a video project.');
   if (!manager && data.assignedTo && data.assignedTo !== String(req.user._id)) throw fail(403, 'You cannot assign work to another employee.');
   if (!manager && ['media-reports', 'social-posts'].includes(req.module) && ['approved', 'published'].includes(data.status)) throw fail(403, 'Submit your work for manager review.');
+  if (req.module === 'video-logs' && !data.entryDate) data.entryDate = today();
   if (req.module === 'tickets' && data.escalatedTo) data.status = 'escalated';
   if (req.module === 'work-reports') {
     data.reportDate ||= today();
@@ -218,8 +233,8 @@ export const getRecord = async (req, res) => {
     path: 'createdBy',
     select: 'name employeeCode'
   }]);
-  const linkedModules = req.module === 'facebook-pages' ? ['social-posts', 'social-metrics'] : req.module === 'clients' ? ['projects', 'contracts', 'communications', 'invoices'] : req.module === 'projects' ? ['tasks', 'video-projects'] : [];
-  const foreignKey = req.module === 'facebook-pages' ? 'page' : req.module === 'clients' ? 'client' : 'project';
+  const linkedModules = req.module === 'facebook-pages' ? ['social-posts', 'social-metrics'] : req.module === 'clients' ? ['projects', 'contracts', 'communications', 'invoices'] : req.module === 'projects' ? ['tasks', 'video-projects'] : req.module === 'video-projects' ? ['video-logs'] : [];
+  const foreignKey = req.module === 'facebook-pages' ? 'page' : req.module === 'clients' ? 'client' : req.module === 'video-projects' ? 'videoProject' : 'project';
   const related = await Promise.all(linkedModules.filter(key => canRead(req.user, key)).map(async key => ({
     module: key,
     rows: await Record.find({
@@ -265,9 +280,14 @@ export const updateRecord = async (req, res) => {
   if (req.module === 'invoices' && row.payments.length || req.module === 'salaries' && row.paidAt) throw fail(409, 'Paid financial records cannot be edited. Add an adjustment record instead.');
   const previousRecipients = new Set([row.assignedTo, ...(row.data.team || []), row.data.escalatedTo].filter(Boolean).map(String));
   let data = parse(recordSchema(req.module).partial(), clean(req.body));
-  if(req.module === 'performance') data = await preparePerformanceReview(req,data,row);
+  if (req.module === 'performance') data = await preparePerformanceReview(req, data, row);
+  if (req.module === 'video-logs') {
+    const prepared = await prepareVideoLog(req, data, row);
+    if (!manager) delete prepared.assignedTo;
+    data = prepared;
+  }
   if (!manager) {
-    const limited = req.module === 'social-metrics' ? modules[req.module].fields.map(field => field.key).filter(key => key !== 'assignedTo') : ['tasks', 'video-projects'].includes(req.module) ? ['status', 'progress', 'deliveryUrl', 'deliveryStatus'] : modules[req.module].fields.map(f => f.key).filter(k => !['assignedTo', 'client', 'project', 'account', 'page', 'team', 'escalatedTo', 'editorialNotes'].includes(k));
+    const limited = req.module === 'social-metrics' ? modules[req.module].fields.map(field => field.key).filter(key => key !== 'assignedTo') : ['tasks', 'video-projects'].includes(req.module) ? req.module === 'video-projects' ? [...videoEditorFields, ...(String(row.createdBy) === String(req.user._id) ? ['title', 'description', 'clientName', 'assignedDate'] : [])] : ['status', 'progress'] : modules[req.module].fields.map(f => f.key).filter(k => !['assignedTo', 'client', 'project', 'account', 'page', 'team', 'escalatedTo', 'editorialNotes'].includes(k));
     if (Object.keys(data).some(k => !limited.includes(k))) throw fail(403, 'Only a manager can change assignments or project details.');
     if (req.module === 'video-projects' && (['approved', 'delivered'].includes(data.status) || data.deliveryStatus === 'delivered')) throw fail(403, 'Only a manager can approve or deliver a video.');
     if (['media-reports', 'social-posts'].includes(req.module) && ['approved', 'published'].includes(data.status)) throw fail(403, 'Only a manager can approve or publish work.');
@@ -305,7 +325,7 @@ export const updateRecord = async (req, res) => {
   res.json(decorate(row, req.user));
 };
 export const archiveRecord = async (req, res) => {
-  if (!canManage(req.user, req.module)) throw fail(403, 'Only a manager can archive records.');
+  if (!canManage(req.user, req.module) && req.module !== 'video-logs') throw fail(403, 'Only a manager can archive records.');
   const row = await find(req);
   if (row.payments.length || row.paidAt) throw fail(409, 'Paid financial records must be retained.');
   row.archived = true;
@@ -530,14 +550,33 @@ export const getRecordSummary = async (req, res) => {
           $ifNull: ['$data.engagements', 0]
         }
       },
-      followersGained: { $sum: { $ifNull: ['$data.followersGained', 0] } },
+      quotes: {
+        $sum: {
+          $ifNull: ['$data.quotes', 0]
+        }
+      },
+      reposts: {
+        $sum: {
+          $ifNull: ['$data.reposts', 0]
+        }
+      },
+      videosDelivered: {
+        $sum: {
+          $ifNull: ['$data.videosDelivered', 0]
+        }
+      },
+      followersGained: {
+        $sum: {
+          $ifNull: ['$data.followersGained', 0]
+        }
+      },
       progress: {
         $avg: '$data.progress'
       }
     }
   }]);
   const numeric = platforms.reduce((totals, row) => {
-    for (const key of ['posts', 'followersGained', 'reach', 'impressions', 'likes', 'comments', 'shares', 'views', 'engagements']) totals[key] = (totals[key] || 0) + row[key];
+    for (const key of ['posts', 'followersGained', 'reach', 'impressions', 'likes', 'comments', 'shares', 'views', 'quotes', 'reposts', 'videosDelivered', 'engagements']) totals[key] = (totals[key] || 0) + row[key];
     return totals;
   }, {});
   const snapshots = req.module === 'social-metrics' ? await Record.aggregate([{
@@ -597,6 +636,11 @@ export const getRecordSummary = async (req, res) => {
         $sum: {
           $ifNull: ['$data.reach', 0]
         }
+      },
+      views: {
+        $sum: {
+          $ifNull: ['$data.views', 0]
+        }
       }
     }
   }, {
@@ -606,7 +650,50 @@ export const getRecordSummary = async (req, res) => {
   }, {
     $limit: 270
   }]) : [];
+  const coverage = req.module === 'media-reports' ? await Record.aggregate([{
+    $match: filter
+  }, {
+    $project: {
+      channels: {
+        $objectToArray: {
+          $ifNull: ['$data.socialChannels', {}]
+        }
+      }
+    }
+  }, {
+    $unwind: '$channels'
+  }, {
+    $group: {
+      _id: '$channels.k',
+      likes: {
+        $sum: {
+          $ifNull: ['$channels.v.likes', 0]
+        }
+      },
+      comments: {
+        $sum: {
+          $ifNull: ['$channels.v.comments', 0]
+        }
+      },
+      shares: {
+        $sum: {
+          $ifNull: ['$channels.v.shares', 0]
+        }
+      },
+      reach: {
+        $sum: {
+          $ifNull: ['$channels.v.reach', 0]
+        }
+      },
+      quotes: {
+        $sum: {
+          $ifNull: ['$channels.v.quotes', 0]
+        }
+      }
+    }
+  }]) : [];
   res.json({
+    coverage,
     total,
     statuses,
     platforms,
@@ -656,4 +743,52 @@ export const addVideoRevision = async (req, res) => {
 export const getMetricAccountOptions = async (req, res) => {
   if (req.module !== 'social-metrics') throw fail(404, 'Account choices are available for daily social data.');
   res.json(await assignedMetricAccounts(req));
+};
+export const createBulkRecords = async (req, res) => {
+  if (!['social-metrics', 'video-logs'].includes(req.module)) throw fail(400, 'Bulk daily entry is unavailable for this module.');
+  const body = parse(z.object({
+    entryDate: z.iso.date(),
+    entries: z.array(z.record(z.string(), z.unknown())).min(1).max(50)
+  }).strict(), req.body);
+  const rows = [],
+    identities = new Set();
+  for (const input of body.entries) {
+    let data = clean({
+      ...input,
+      entryDate: body.entryDate
+    });
+    data = req.module === 'social-metrics' ? await prepareSocialMetric(req, data) : await prepareVideoLog(req, data);
+    data = parse(recordSchema(req.module), clean(data));
+    if (req.module === 'video-logs') await validateLinks(req, data);
+    const identity = req.module === 'social-metrics' ? data.account || data.page : data.videoProject;
+    if (identity && identities.has(identity)) throw fail(400, 'The same account or project can appear only once in a batch.');
+    if (identity) identities.add(identity);
+    rows.push({
+      module: req.module,
+      title: data.title,
+      code: await nextCode(req.module, recordPrefixes[req.module]),
+      data,
+      assignedTo: data.assignedTo || req.user._id,
+      createdBy: req.user._id
+    });
+  }
+  let saved;
+  await mongoose.connection.transaction(async session => {
+    saved = await Record.insertMany(rows, {
+      session
+    });
+    await Audit.create([{
+      actor: req.user._id,
+      name: req.user.name,
+      action: 'Added bulk daily records',
+      module: req.module,
+      recordId: String(saved[0]._id)
+    }], {
+      session
+    });
+  });
+  res.status(201).json({
+    created: saved.length,
+    rows: saved.map(row => decorate(row, req.user))
+  });
 };

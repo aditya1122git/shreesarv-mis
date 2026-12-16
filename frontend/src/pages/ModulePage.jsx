@@ -1,3 +1,5 @@
+import VideoLogs from '../components/VideoLogs.jsx';
+import BulkDailyForm from '../components/BulkDailyForm.jsx';
 import PerformanceSummary from '../components/PerformanceSummary.jsx';
 import StudioRoster from '../components/StudioRoster.jsx';
 import { useEffect, useState } from 'react';
@@ -27,7 +29,7 @@ function ModuleContent({
     {
       canRead,
       canWrite,
-      canManage,
+      canManage,user,
       notify
     } = useApp(),
     [data, setData] = useState(null),
@@ -38,7 +40,7 @@ function ModuleContent({
     [form, setForm] = useState(null),
     [selected, setSelected] = useState(null),
     [archive, setArchive] = useState(null),
-    [exporting, setExporting] = useState(false),
+    [exporting, setExporting] = useState(false),[pageBulk,setPageBulk]=useState(false),
     [refresh, setRefresh] = useState(0),
     [period, setPeriod] = useState('all'),
     [platform, setPlatform] = useState(''),
@@ -51,7 +53,7 @@ function ModuleContent({
   const allowed = m && canRead(module),
     manager = canManage(module),
     write = canWrite(module),
-    create = write && (!['tasks', 'projects', 'video-projects', 'performance'].includes(module) || manager);
+    create = write && (!['tasks', 'projects', 'video-projects', 'performance'].includes(module) || manager || module === 'video-projects' && user.role === 'Video Editor');
   const range = {};
   if (period !== 'all') {
     range.to = today();
@@ -137,11 +139,11 @@ function ModuleContent({
   }
   if (!allowed) return <Empty title="Access restricted" text="This module is outside your role’s permissions." />;
   const statusField = m.fields.find(f => f.key === 'status'),
-    columns = module === 'work-reports' ? m.fields.filter(field => ['reportDate','tasksCompleted','postsCreated','postsPublished','videosReceived','videosEdited','videosDelivered'].includes(field.key)) : m.fields.filter(f => !['title', 'description', 'assignedTo', 'content', 'blockers', 'nextPlan', 'resolution'].includes(f.key) && !['textarea', 'url', 'relation'].includes(f.type)).slice(0, 4);
-  return <><PageHead eyebrow={m.group.toUpperCase()} title={m.label} description={`A shared place for your ${m.label.toLowerCase()}, with every detail in view.`}><button className="btn btn-white" disabled={exporting} onClick={() => exp('pdf')}><Icon name="file-pdf" /> PDF</button><button className="btn btn-white" disabled={exporting} onClick={() => exp('excel')}><Icon name="download" /> Excel</button>{create && <button className="btn btn-primary" onClick={() => setForm({})}><Icon name="plus" /> New {m.singular.toLowerCase()}</button>}</PageHead>{module === 'performance' && <PerformanceSummary refresh={refresh} onSaved={reload}/>}<div className="module-summary"><div><span className="summary-icon"><Icon name={m.icon} /></span><div><strong>{data?.total ?? '—'}</strong><span>{search || status ? 'Matching records' : 'Total records'}</span></div></div><div><Icon name={manager ? 'shield-halved' : write ? 'pen-to-square' : 'eye'} /><span>{manager ? 'Manage this workspace' : write ? 'Your assigned workspace' : 'Read-only workspace'}</span></div></div>{['social-accounts', 'social-metrics', 'social-posts', 'facebook-pages', 'video-projects', 'media-reports'].includes(module) && <ModuleInsights module={module} query={query} refresh={refresh} />} {['video-projects','media-reports'].includes(module) && <StudioRoster module={module} refresh={refresh}/>} {module === 'social-posts' && <ContentCalendar onSelect={open} refresh={refresh} />}<section className="panel"><div className="list-toolbar"><div className="list-search"><Icon name="magnifying-glass" /><input aria-label={`Search ${m.label}`} value={search} placeholder={`Search ${m.label.toLowerCase()}…`} onChange={e => {
+    columns = module === 'media-reports' ? m.fields.filter(field=>['category','location','reportDate','videosDelivered','status'].includes(field.key)) : module === 'work-reports' ? m.fields.filter(field => ['reportDate','tasksCompleted','postsCreated','postsPublished','videosReceived','videosEdited','videosDelivered'].includes(field.key)) : m.fields.filter(f => !['title', 'description', 'assignedTo', 'content', 'blockers', 'nextPlan', 'resolution'].includes(f.key) && !['textarea', 'url', 'relation'].includes(f.type)).slice(0, 4);
+  return <><PageHead eyebrow={m.group.toUpperCase()} title={m.label} description={`A shared place for your ${m.label.toLowerCase()}, with every detail in view.`}><button className="btn btn-white" disabled={exporting} onClick={() => exp('pdf')}><Icon name="file-pdf" /> PDF</button><button className="btn btn-white" disabled={exporting} onClick={() => exp('excel')}><Icon name="download" /> Excel</button>{create && <button className="btn btn-primary" onClick={() => setForm({})}><Icon name="plus" /> New {m.singular.toLowerCase()}</button>}</PageHead>{module === 'performance' && <PerformanceSummary refresh={refresh} onSaved={reload}/>}{module === 'video-projects' && <VideoLogs/>}{module==='facebook-pages' && canWrite('social-metrics') && <div className="mb-3"><button className="btn btn-white" onClick={()=>setPageBulk(true)}>Add daily Page data (single / multiple)</button></div>}{pageBulk&&<BulkDailyForm module="social-metrics" pagesOnly onClose={()=>setPageBulk(false)} onSaved={saved}/>}<div className="module-summary"><div><span className="summary-icon"><Icon name={m.icon} /></span><div><strong>{data?.total ?? '—'}</strong><span>{search || status ? 'Matching records' : 'Total records'}</span></div></div><div><Icon name={manager ? 'shield-halved' : write ? 'pen-to-square' : 'eye'} /><span>{manager ? 'Manage this workspace' : write ? 'Your assigned workspace' : 'Read-only workspace'}</span></div></div>{['social-accounts', 'social-metrics', 'social-posts', 'facebook-pages', 'video-projects', 'media-reports'].includes(module) && <ModuleInsights module={module} query={query} refresh={refresh} />} {['video-projects','media-reports'].includes(module) && <StudioRoster module={module} refresh={refresh}/>} {module === 'social-posts' && <ContentCalendar onSelect={open} refresh={refresh} />}<section className="panel"><div className="list-toolbar"><div className="list-search"><Icon name="magnifying-glass" /><input aria-label={`Search ${m.label}`} value={search} placeholder={`Search ${m.label.toLowerCase()}…`} onChange={e => {
             setSearch(e.target.value);
             setPage(1);
-          }} /></div><div className="d-flex flex-wrap gap-2">{employees.length > 0 && <select className="form-select filter-select" aria-label="Filter employee / handler" value={facets.employee || ''} onChange={event => {
+          }} /></div><div className="d-flex flex-wrap gap-2">{module==='media-reports'&&<select className="form-select filter-select" aria-label="Filter social coverage" value={facets.coveragePlatform||''} onChange={event=>{setFacets({...facets,coveragePlatform:event.target.value});setPage(1)}}><option value="">All social coverage</option>{['Facebook','Instagram','X'].map(value=><option key={value}>{value}</option>)}</select>}{employees.length > 0 && <select className="form-select filter-select" aria-label="Filter employee / handler" value={facets.employee || ''} onChange={event => {
             setFacets({
               ...facets,
               employee: event.target.value
@@ -156,10 +158,10 @@ function ModuleContent({
           }}><option value="">All {field.label.toLowerCase()}</option>{field.options.map(value => <option key={value} value={value}>{label(value)}</option>)}</select>)}{m.fields.some(field => field.key === 'platform') && <select className="form-select filter-select" aria-label="Filter platform" value={platform} onChange={event => {
             setPlatform(event.target.value);
             setPage(1);
-          }}><option value="">All platforms</option>{['Facebook', 'Instagram', 'X'].map(value => <option key={value}>{value}</option>)}</select>}{m.fields.some(field => field.key === 'priority') && <select className="form-select filter-select" aria-label="Filter priority" value={priority} onChange={event => {
+          }}><option value="">All platforms</option>{(m.fields.find(field=>field.key==='platform')?.options||[]).map(value => <option key={value}>{value}</option>)}</select>}{m.fields.some(field => field.key === 'priority') && <select className="form-select filter-select" aria-label="Filter priority" value={priority} onChange={event => {
             setPriority(event.target.value);
             setPage(1);
-          }}><option value="">All priorities</option>{(module === 'tickets' ? ['low', 'medium', 'high', 'urgent', 'critical'] : ['low', 'medium', 'high', 'urgent']).map(value => <option key={value}>{value}</option>)}</select>}{['work-reports', 'social-metrics', 'social-posts'].includes(module) && <><input className="form-control filter-select" type="date" aria-label="From date" value={from} onChange={event => {
+          }}><option value="">All priorities</option>{(module === 'tickets' ? ['low', 'medium', 'high', 'urgent', 'critical'] : ['low', 'medium', 'high', 'urgent']).map(value => <option key={value}>{value}</option>)}</select>}{['work-reports', 'social-metrics', 'social-posts', 'media-reports', 'video-logs'].includes(module) && <><input className="form-control filter-select" type="date" aria-label="From date" value={from} onChange={event => {
               setFrom(event.target.value);
               setPage(1);
             }} /><input className="form-control filter-select" type="date" aria-label="To date" min={from || undefined} value={to} onChange={event => {

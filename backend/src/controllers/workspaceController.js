@@ -36,7 +36,7 @@ async function workRows(req) {
   }).select('name employeeCode department designation role').sort({
     employeeCode: 1
   }).limit(2000).lean();
-  const visible = ['tasks', 'projects', 'video-projects', 'social-accounts', 'social-posts', 'work-reports', 'social-metrics', 'performance'].filter(key => canRead(req.user, key));
+  const visible = ['tasks', 'projects', 'video-projects', 'video-logs', 'social-accounts', 'social-posts', 'work-reports', 'social-metrics', 'performance'].filter(key => canRead(req.user, key));
   const records = await Record.find({
     module: {
       $in: visible
@@ -83,6 +83,10 @@ async function workRows(req) {
         const date = record.data.scheduledDate || record.updatedAt.toISOString().slice(0, 10);
         return date >= start && date <= end;
       }).length,
+      editorLogs: count('video-logs').filter(row=>row.data.entryDate>=start&&row.data.entryDate<=end).length,
+      editingHours: count('video-logs').filter(row=>row.data.entryDate>=start&&row.data.entryDate<=end).reduce((sum,row)=>sum+(row.data.editingHours||0),0),
+      loggedVideosEdited: count('video-logs').filter(row=>row.data.entryDate>=start&&row.data.entryDate<=end).reduce((sum,row)=>sum+(row.data.videosEdited||0),0),
+      loggedVideosDelivered: count('video-logs').filter(row=>row.data.entryDate>=start&&row.data.entryDate<=end).reduce((sum,row)=>sum+(row.data.videosDelivered||0),0),
       reports: reports.length,
       tasksReported: reports.reduce((sum, record) => sum + (record.data.tasksCompleted || 0), 0),
       postsCreated: reports.reduce((sum, row) => sum + (row.data.postsCreated || 0), 0),
@@ -116,6 +120,10 @@ export const exportWorkMonitoring = async (req, res) => {
     Projects: row.projects,
     'Daily reports': row.reports,
     'Videos completed': row.videosCompleted,
+    'Project-wise editor logs': row.editorLogs,
+    'Project-wise editing hours': row.editingHours,
+    'Videos edited (logs)': row.loggedVideosEdited,
+    'Videos delivered (logs)': row.loggedVideosDelivered,
     'Social posts': row.posts,
     'Posts created (reported)': row.postsCreated,
     'Posts published (reported)': row.postsPublished,
@@ -135,7 +143,7 @@ export const getEmployeeWork = async (req, res) => {
   if (!(await User.exists({
     _id: id
   }))) throw fail(404, 'Employee not found.');
-  const modules = ['tasks', 'projects', 'work-reports', 'video-projects', 'media-reports', 'social-posts'].filter(module => canRead(req.user, module));
+  const modules = ['tasks', 'projects', 'work-reports', 'video-projects', 'video-logs', 'media-reports', 'social-posts'].filter(module => canRead(req.user, module));
   const groups = await Promise.all(modules.map(async module => ({
     module,
     rows: await Record.find({
@@ -150,7 +158,7 @@ export const getEmployeeWork = async (req, res) => {
           'data.team': id
         }]
       }]
-    }).select('title code module assignedTo data.status data.progress data.deadline data.reportDate data.description data.tasksCompleted data.postsCreated data.postsPublished data.videosCompleted data.videosReceived data.videosEdited data.videosDelivered').sort({
+    }).select('title code module assignedTo data.status data.progress data.deadline data.reportDate data.description data.tasksCompleted data.postsCreated data.postsPublished data.videosCompleted data.videosReceived data.videosEdited data.videosDelivered data.entryDate data.editingHours').sort({
       updatedAt: -1
     }).limit(100).lean()
   })));

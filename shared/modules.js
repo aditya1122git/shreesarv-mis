@@ -235,9 +235,47 @@ modules.projects.fields.find(field => field.key === 'status').options.push('plan
 modules['video-projects'].fields.find(field => field.key === 'status').options.push('assigned', 'editing_completed');
 modules.tickets.fields.find(field => field.key === 'priority').options.push('critical');
 modules.performance.fields.push(num('qualityRating', 'Manager quality rating (0 to 5)', 5));
+// Shared report definitions belong with the module form definitions.
+export const dailyReportCounters = {
+  social: [['postsCreated', 'Posts created'], ['postsPublished', 'Posts published']],
+  video: [['videosReceived', 'Videos received'], ['videosEdited', 'Videos edited'], ['videosDelivered', 'Videos delivered']],
+  general: [['tasksCompleted', 'Tasks completed']]
+};
+export const reportKind = role => role === 'Video Editor' ? 'video' : ['Social Media Handler', 'Social Media Manager'].includes(role) ? 'social' : 'general';
+export const workCounters = ['tasksCompleted', 'postsCreated', 'postsPublished', 'videosCompleted', 'videosReceived', 'videosEdited', 'videosDelivered'];
+export const videoTypes = ['Reel / Short', 'Long Form / YouTube', 'Ad / Promo', 'News / Media Package', 'Motion Graphics', 'Event Highlight', 'Thumbnail & Cut'];
+export const videoPlatforms = ['Multi-Platform', 'Instagram / FB Reel', 'Facebook', 'X (Twitter)', 'Client Website / TV'];
+export const videoEditorFields = ['status', 'progress', 'deliveryUrl', 'deliveryStatus', 'videoType', 'platform', 'duration', 'rawVideoUrl', 'editedVideoUrl', 'revisionCount', 'editorNotes'];
+modules['video-projects'].fields.push(f('videoType', 'Video type', 'select', {
+  options: videoTypes
+}), f('platform', 'Target platform', 'select', {
+  options: videoPlatforms
+}), date('assignedDate', 'Assigned date'), f('duration', 'Duration (01:30 or 45s)'), f('rawVideoUrl', 'Raw footage / Drive URL', 'url'), f('editedVideoUrl', 'Edited video URL', 'url'), num('revisionCount', 'Revisions count'), num('qualityRating', 'Quality rating (0 to 5)', 5), f('reviewComments', 'Review / client comments', 'textarea'), f('editorNotes', 'Editor notes / output summary', 'textarea'));
+modules['video-logs'] = {
+  label: 'Daily editor logs',
+  singular: 'Editor daily log',
+  icon: 'clapperboard',
+  group: 'Media studio',
+  internal: true,
+  fields: [title('Video / project title'), employee(), f('videoProject', 'Existing video project (optional)', 'relation', {
+    relation: 'video-projects'
+  }), date('entryDate', 'Work / log date'), f('clientName', 'Client / brand'), f('videoType', 'Video type', 'select', {
+    options: videoTypes
+  }), f('platform', 'Target platform', 'select', {
+    options: videoPlatforms
+  }), status(['assigned', 'pending', 'in_progress', 'editing_completed', 'under_review', 'revision_required', 'completed', 'delivered']), num('videosReceived', 'Videos assigned / received'), num('videosEdited', 'Videos edited'), num('videosDelivered', 'Videos delivered'), num('revisionsDone', 'Revisions done'), num('editingHours', 'Editing hours', 24), f('duration', 'Video duration'), f('rawVideoUrl', 'Raw footage URL', 'url'), f('editedVideoUrl', 'Edited output URL', 'url'), num('qualityRating', 'Quality rating (0 to 5)', 5), f('description', 'Editing work summary', 'textarea', {
+    required: true
+  }), f('issues', 'Issues / review notes', 'textarea')]
+};
+modules['social-metrics'].fields.push(num('views', 'Views'), num('quotes', 'Quotes'), num('reposts', 'Reposts'));
+modules['facebook-pages'].fields.push(f('username', 'Page handle / username'), f('clientName', 'Client / brand name'), f('location', 'Location / city'), f('websiteUrl', 'Website URL', 'url'), f('contactEmail', 'Contact email', 'email'), f('contactPhone', 'Contact phone'), f('language', 'Page language'), num('engagementRate', 'Engagement (%)', 100), f('verified', 'Verified Page (manual record)', 'checkbox'), f('bio', 'About / Page bio', 'textarea'));
+modules['media-reports'].fields.find(field => field.key === 'title').label = 'Topic / story headline';
+modules['media-reports'].fields.push(num('videosDelivered', 'Total videos delivered'), f('socialChannels', 'Social media coverage', 'socialchannels'));
+modules['video-logs'].fields.find(field => field.key === 'status').allowSelfReported = true;
 export const employeeSocialRoles = ['Media Person', 'Social Media Handler'];
 export const roleNames = ['Super Admin', 'Administration', 'Senior Manager', 'HR Manager', 'IT Manager', 'Project Manager', 'Social Media Manager', 'Social Media Handler', 'Media Person', 'Video Editor', 'Employee', 'Accountant'];
 export const recordPrefixes = {
+  'video-logs': 'VLG-',
   tasks: 'TSK-',
   projects: 'PRJ-',
   clients: 'CLI-',
@@ -257,7 +295,7 @@ export const recordPrefixes = {
   performance: 'PRF-',
   announcements: 'ANN-'
 };
-const all = Object.keys(modules);
+const all = Object.keys(modules).filter(key => !modules[key].internal);
 export const defaultAccess = {
   'Super Admin': {
     read: all,

@@ -3,15 +3,16 @@ import { Link } from 'react-router-dom';
 import { api, today } from '../api.js';
 import { Modal, Icon, ErrorBox, Loading } from './UI.jsx';
 import { SocialPlatformIcon } from './SocialProfiles.jsx';
-export const socialMetricFields = [['posts', 'Posts'], ['followers', 'Total followers'], ['followersGained', 'Followers gained today'], ['likes', 'Likes'], ['comments', 'Comments'], ['shares', 'Shares'], ['reach', 'Reach'], ['impressions', 'Impressions'], ['engagements', 'Engagements']];
+export const socialMetricFields = [['posts', 'Posts'], ['followers', 'Total followers'], ['followersGained', 'Followers gained today'], ['likes', 'Likes'], ['comments', 'Comments'], ['shares', 'Shares'], ['reach', 'Reach'], ['impressions', 'Impressions'], ['engagements', 'Engagements'], ['views', 'Views'], ['quotes', 'Quotes'], ['reposts', 'Reposts']];
 const key = account => account.kind + ':' + account._id;
 export default function SocialMetricForm({
   record,
   onClose,
   onSaved,
-  platformPreset = ''
+  platformPreset = '',
+  sourcePreset = ''
 }) {
-  const initial = record?.data.account ? 'account:' + record.data.account : record?.data.page ? 'page:' + record.data.page : record ? 'legacy' : '';
+  const initial = record?.data.account ? 'account:' + record.data.account : record?.data.page ? 'page:' + record.data.page : record ? 'legacy' : sourcePreset;
   const [accounts, setAccounts] = useState([]),
     [account, setAccount] = useState(initial),
     [loading, setLoading] = useState(true),
@@ -24,7 +25,16 @@ export default function SocialMetricForm({
   });
   useEffect(() => {
     let active = true;
-    api('/records/social-metrics/accounts').then(accounts => active && setAccounts(accounts)).catch(error => active && setError(error)).finally(() => active && setLoading(false));
+    api('/records/social-metrics/accounts').then(accounts => {
+      if (active) {
+        setAccounts(accounts);
+        const preset = accounts.find(item => item.kind + ':' + item._id === sourcePreset);
+        if (preset && !record) setForm(previous => ({
+          ...previous,
+          followers: preset.followers || 0
+        }));
+      }
+    }).catch(error => active && setError(error)).finally(() => active && setLoading(false));
     return () => {
       active = false;
     };
@@ -71,7 +81,7 @@ export default function SocialMetricForm({
   return <Modal title={record ? 'Edit Daily Social Data' : 'Add Daily Social Data'} wide onClose={onClose}><p className="text-muted">Select an assigned account and enter its daily results. Profile details are filled from the saved account.</p>{error && <ErrorBox error={error} />} {loading ? <Loading /> : <form onSubmit={submit}><div className="row g-3"><div className="col-md-8"><label className="form-label" htmlFor="metric-account">Account <span className="required">*</span></label><select id="metric-account" className="form-select" value={account} onChange={event => select(event.target.value)} required><option value="">Select assigned account</option>{historic && <option value={initial}>{record.title} - historical account</option>}{['Facebook', 'Instagram', 'X'].map(platform => <optgroup key={platform} label={platform}>{choices.filter(account => account.platform === platform).map(account => <option key={key(account)} value={key(account)}>{account.title}{account.username ? ' (@' + account.username + ')' : ''}{account.assignedTo ? ' - ' + account.assignedTo.employeeCode : ''}</option>)}</optgroup>)}</select>{!choices.length && !historic && <div className="alert alert-info mt-3">No {platformPreset || ''} accounts are assigned. Ask your administrator to add the social account to your employee profile.</div>}</div><div className="col-md-4"><label className="form-label" htmlFor="metric-date">Entry date <span className="required">*</span></label><input id="metric-date" type="date" className="form-control" value={form.entryDate} required onChange={event => setForm({
             ...form,
             entryDate: event.target.value
-          })} /></div>{(selected || historic) && <div className="col-12"><div className="metric-account-preview"><span className={'platform-badge platform-' + (selected?.platform || record.data.platform).toLowerCase()}><SocialPlatformIcon platform={selected?.platform || record.data.platform} /></span><div><strong>{selected?.title || record.title}</strong><small>{selected?.platform || record.data.platform}{selected?.assignedTo ? ' - ' + selected.assignedTo.employeeCode + ' - ' + selected.assignedTo.name : ''}</small>{(selected?.url || record?.data.url) && <a href={selected?.url || record.data.url} target="_blank" rel="noopener noreferrer">{selected?.username ? '@' + selected.username : record?.data.username ? '@' + record.data.username : 'Open profile'} <Icon name="arrow-up-right-from-square" /></a>}</div></div></div>}{socialMetricFields.map(([field, title]) => <div className="col-md-6" key={field}><label className="form-label" htmlFor={'metric-' + field}>{title}</label><input id={'metric-' + field} className="form-control" type="number" min="0" max="1000000000000" step="1" value={form[field]} onChange={event => setForm({
+          })} /></div>{(selected || historic) && <div className="col-12"><div className="metric-account-preview"><span className={'platform-badge platform-' + (selected?.platform || record.data.platform).toLowerCase()}><SocialPlatformIcon platform={selected?.platform || record.data.platform} /></span><div><strong>{selected?.title || record.title}</strong><small>{selected?.platform || record.data.platform}{selected?.assignedTo ? ' - ' + selected.assignedTo.employeeCode + ' - ' + selected.assignedTo.name : ''}</small>{(selected?.url || record?.data.url) && <a href={selected?.url || record.data.url} target="_blank" rel="noopener noreferrer">{selected?.username ? '@' + selected.username : record?.data.username ? '@' + record.data.username : 'Open profile'} <Icon name="arrow-up-right-from-square" /></a>}</div></div></div>}{socialMetricFields.filter(([field]) => !['views', 'quotes', 'reposts'].includes(field) || (selected?.platform || record?.data.platform) === 'X').map(([field, title]) => <div className="col-md-6" key={field}><label className="form-label" htmlFor={'metric-' + field}>{title}</label><input id={'metric-' + field} className="form-control" type="number" min="0" max="1000000000000" step="1" value={form[field]} onChange={event => setForm({
             ...form,
             [field]: event.target.value
           })} /></div>)}<div className="col-12"><label className="form-label" htmlFor="metric-notes">Daily work notes</label><textarea id="metric-notes" className="form-control" rows={3} value={form.description} maxLength={10000} onChange={event => setForm({

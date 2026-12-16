@@ -88,3 +88,52 @@ Existing Media Person roles receive social-account/Page/metric read access and o
 | TasksPage.jsx | 18473 | 3df83025328739ec |
 | VideoEditorDashboardPage.jsx | 13589 | 849b5c8fedfde32e |
 | VideoEditorsPage.jsx | 18857 | 592d373648da82c1 |
+
+## Deploy 4 comparison and updates
+
+All 29 supplied deploy 4 pages were read and parsed. 8 pages differ from deploy 3: `DailySocialDataPage.jsx`, `FacebookPageDetailPage.jsx`, `FacebookPagesPage.jsx`, `MediaDashboardPage.jsx`, `MediaReporterPage.jsx`, `SystemOverviewPage.jsx`, `VideoEditorDashboardPage.jsx`, `VideoEditorsPage.jsx`. The remaining page implementations match the previously reviewed source. Email/SMS OTP remains skipped per the earlier instruction.
+
+- Video editor Overview now includes a project queue, manual own-project creation, update controls, protected file/revision actions and a separate project-wise daily log ledger. Project fields include type, target platform, duration, assigned date, raw/edited links, revision count, manager quality rating, review comments and editor notes. Editors cannot assign other people or self-approve official delivery.
+- Daily editor logs support one or multiple rows, assigned/edited/delivered counts, hours, revisions, client, duration, work summary, issues, links and optional existing project. Linked projects must belong to the selected editor. Logs inherit video-production role access and appear within the video workspace, without a duplicate navigation module. Numeric work-report summaries remain separate from project-wise logs so totals do not silently double-count.
+- Social/Page daily data supports atomic batches of up to 50 assigned sources. Profile identity is derived from linked accounts/Pages. The newer reference offers free-form profile entry, but this MIS retains the user-requested assigned-account selector and employee-onboarding ownership flow. A failed row prevents the entire batch from being saved; ID sequences can contain gaps after validation failures.
+- X views, quotes and reposts are stored separately from reach, impressions and shares. The daily ledger, platform cards and chart expose the extended metrics without removing historical fields.
+- Facebook Pages include handle, brand/client, location, website, contact email/phone, language, engagement percentage, manually recorded verified flag and bio. Daily Page entry can be opened from the Page detail or filled for multiple assigned Pages. Verified is a manual record, not an API assertion.
+- Media stories include topic/headline, total videos delivered, location and optional Facebook/Instagram/X coverage: handle, post URL, likes/comments, shares/reposts, reach/views, X quotes and notes. Coverage is validated, shown in detail cards, summarized with the same role scope and available in exports/platform filters.
+
+### Shared configuration consolidation
+
+`shared/workflows.js` was merged into `shared/modules.js`; its consumers were updated and the redundant file removed. `modules.js` is the shared definition of form fields, workflow counters, roles and module metadata used by React and Express. `shared/password.js` remains the single shared password-policy module, imported by both frontend fields and backend validation/seeding. Keeping security policy separate avoids coupling it to the much larger module catalogue and does not create any extra runtime process.
+
+### Deploy 4 read inventory
+
+| Page | Bytes | SHA-256 prefix | Changed since deploy 3 |
+| --- | ---: | --- | --- |
+| AdminDashboardPage.jsx | 17485 | 5e17c1ddd94f6205 | No |
+| AdministrationDashboardPage.jsx | 33656 | 9601506a723f3e8a | No |
+| AttendanceLeavePage.jsx | 26178 | 42beb10dafa183bb | No |
+| ClientsPage.jsx | 19238 | 78789634b08b5bd4 | No |
+| DailySocialDataPage.jsx | 46214 | 71255f6c23469f0a | Yes |
+| DesignSystemPage.jsx | 5911 | 74d72168b6655e61 | No |
+| EmployeeDashboardPage.jsx | 14582 | 52b046a7d91ec1a7 | No |
+| EmployeeDetailPage.jsx | 17742 | b2caba832f4312af | No |
+| EmployeesPage.jsx | 12716 | d3ee833900ef216a | No |
+| FacebookPageDetailPage.jsx | 23335 | e9be310b7739ffb0 | Yes |
+| FacebookPagesPage.jsx | 25381 | 174e6fbba735d452 | Yes |
+| FinancePage.jsx | 28692 | 4ca7b1ead79bb624 | No |
+| IdGeneratorPage.jsx | 25891 | 8f081be581592dc4 | No |
+| LoginPage.jsx | 13938 | a757ab9a2c858d23 | No |
+| MediaDashboardPage.jsx | 24825 | 78ecfb886d5dab79 | Yes |
+| MediaReporterPage.jsx | 48547 | fd2b00af34d08e84 | Yes |
+| NotificationsPage.jsx | 6592 | 9976b144e5d902b0 | No |
+| PerformancePage.jsx | 9207 | 415dac9643bf843c | No |
+| ProfileSecurityPage.jsx | 18269 | 04aefc9bada32a74 | No |
+| ProjectsPage.jsx | 18048 | 110d2e3c57a3fb03 | No |
+| RolesPermissionsPage.jsx | 11370 | 7af36005b32bd49f | No |
+| SocialHandlerDashboardPage.jsx | 16378 | f0935ecd03bd3f9e | No |
+| SocialMediaPage.jsx | 24639 | e08118ad3fa117bf | No |
+| StaffDirectoryPage.jsx | 18215 | c47413d637bc0279 | No |
+| SupportTicketsPage.jsx | 16992 | 1dd64bcc04fdced8 | No |
+| SystemOverviewPage.jsx | 6723 | 42a3039cc960bb57 | Yes |
+| TasksPage.jsx | 18473 | 3df83025328739ec | No |
+| VideoEditorDashboardPage.jsx | 25490 | 777266422662ee5d | Yes |
+| VideoEditorsPage.jsx | 48498 | e75f017985b4ba1d | Yes |
