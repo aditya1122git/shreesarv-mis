@@ -1,9 +1,15 @@
+import { getFinanceOverview,getSystemOverview,getStudioRoster } from '../controllers/insightsController.js';
 import { Router } from 'express';
 import { wrap } from '../utils/helpers.js';
 import { markNotificationRead, listRoles, updateRolePermissions, listAuditLogs, listNotifications, markNotificationsRead, checkDeadlineReminders, getDashboard } from '../controllers/adminController.js';
-import { askOfficeAssistant, getWorkMonitoring, exportWorkMonitoring, getEmployeeWork } from '../controllers/workspaceController.js';
+import { assignMonitoringTask, reassignMonitoringTask, askOfficeAssistant, getWorkMonitoring, exportWorkMonitoring, getEmployeeWork } from '../controllers/workspaceController.js';
 const router = Router();
+router.get('/finance-overview',wrap(getFinanceOverview));
+router.get('/system-overview',wrap(getSystemOverview));
+router.get('/studio-roster/:module',wrap(getStudioRoster));
 router.post('/assistant', wrap(askOfficeAssistant));
+router.post('/work-monitoring/tasks', wrap(assignMonitoringTask));
+router.patch('/work-monitoring/tasks/:id/assignment', wrap(reassignMonitoringTask));
 router.get('/work-monitoring', wrap(getWorkMonitoring));
 router.get('/work-monitoring/export/:format', wrap(exportWorkMonitoring));
 router.get('/work-monitoring/employees/:id', wrap(getEmployeeWork));

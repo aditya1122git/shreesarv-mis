@@ -61,6 +61,7 @@ export const updateProfile = async (req, res) => {
     address: z.string().max(500)
   };
   if (isAdmin(req.user)) {
+    shape.designation = z.string().trim().max(100).optional();
     shape.employeeCode = employeeCodeSchema.optional();
     shape.email = z.email().toLowerCase().optional();
   }

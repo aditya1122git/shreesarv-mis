@@ -98,3 +98,7 @@ docker compose logs -f mis
 The Compose project and image are named shreesarv_mis. Uploads and private files use persistent local volumes. If migrating an existing Compose deployment with a different project name, retain that project name with `docker compose -p OLD_PROJECT_NAME ...` to reuse its existing volumes. Do not remove volumes when updating the application.
 
 The Docker container is named shreesarv_mis. Run only one local npm start instance on port 5000. If it is already occupied, stop your existing Shreesarv backend terminal with Ctrl+C before starting it again. On the VPS use Docker host port 5003 as described above.
+
+## Legacy page comparison
+
+See [LEGACY_PARITY.md](LEGACY_PARITY.md) for the 29-page workflow mapping, restored daily social/video reports, account ownership rules, performance scoring and deliberate provider exclusions. Employee/card directory, finance ledger, studio rosters and system/interface pages use the current MIS theme. Email/SMS OTP is skipped by request.

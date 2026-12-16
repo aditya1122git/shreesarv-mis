@@ -1,4 +1,6 @@
+import { preparePerformanceReview } from '../utils/performance.js';
 import { z } from 'zod';
+import { today } from '../utils/helpers.js';
 import { assignedMetricAccounts, prepareSocialMetric } from '../utils/socialMetrics.js';
 import { modules, recordPrefixes } from '../../../shared/modules.js';
 import { Record, User, Audit, Notification, nextCode } from '../models/index.js';
@@ -85,10 +87,11 @@ function query(req) {
   for (const field of ['category', 'mediaType']) if (req.query[field]) filter['data.' + field] = String(req.query[field]).slice(0, 100);
   if (req.query.recordId) filter._id = Record.schema.path('_id').cast(validId(String(req.query.recordId)));
   if (req.query.platform) filter['data.platform'] = parse(z.enum(['Facebook', 'Instagram', 'X']), req.query.platform);
-  if (req.query.employee) filter.assignedTo = User.schema.path('_id').cast(validId(String(req.query.employee)));
+  if (req.query.employee && req.module === 'work-reports') filter.$and = [{ $or: [{ assignedTo: validId(String(req.query.employee)) }, { assignedTo: { $exists: false }, createdBy: validId(String(req.query.employee)) }] }];
+  else if (req.query.employee) filter.assignedTo = User.schema.path('_id').cast(validId(String(req.query.employee)));
   if (req.query.account) filter['data.account'] = validId(String(req.query.account));
   if (req.query.pageId) filter['data.page'] = validId(String(req.query.pageId));
-  if (req.query.priority) filter['data.priority'] = parse(z.enum(['low', 'medium', 'high', 'urgent']), req.query.priority);
+  if (req.query.priority) filter['data.priority'] = parse(z.enum(['low', 'medium', 'high', 'urgent', 'critical']), req.query.priority);
   if (req.query.status) filter['data.status'] = String(req.query.status);
   if (req.query.month) filter['data.month'] = String(req.query.month);
   if (req.query.search) {
@@ -96,7 +99,7 @@ function query(req) {
       $regex: String(req.query.search).slice(0, 120).replace(/[\\^$.*+?()[\]{}|]/g, char => '\\' + char),
       $options: 'i'
     };
-    filter.$and = [{
+    filter.$and = [...(filter.$and || []), {
       $or: [{
         title: pattern
       }, {
@@ -162,16 +165,18 @@ export const createRecord = async (req, res) => {
   const manager = canManage(req.user, req.module);
   if (['tasks', 'projects', 'video-projects', 'performance'].includes(req.module) && !manager) throw fail(403, 'Only a manager can create assignments or reviews.');
   const input = req.module === 'social-metrics' ? await prepareSocialMetric(req, clean(req.body)) : req.body;
-  const data = parse(recordSchema(req.module), clean(input));
+  let data = parse(recordSchema(req.module), clean(input));
+  if(req.module === 'performance') data = await preparePerformanceReview(req,data);
   if (!manager && (data.team?.length || data.escalatedTo || data.editorialNotes)) throw fail(403, 'Only managers can assign teams, escalate tickets or add editorial decisions.');
   if (req.module === 'invoices' && (data.subtotal || data.tax)) data.amount = (data.subtotal || 0) + (data.tax || 0);
   if (req.module !== 'social-metrics') await validateLinks(req, data);
   if (!manager && data.assignedTo && data.assignedTo !== String(req.user._id)) throw fail(403, 'You cannot assign work to another employee.');
   if (!manager && ['media-reports', 'social-posts'].includes(req.module) && ['approved', 'published'].includes(data.status)) throw fail(403, 'Submit your work for manager review.');
   if (req.module === 'tickets' && data.escalatedTo) data.status = 'escalated';
-  if (req.module === 'work-reports' && !data.reportDate) data.reportDate = new Date().toLocaleDateString('en-CA', {
-    timeZone: 'Asia/Kolkata'
-  });
+  if (req.module === 'work-reports') {
+    data.reportDate ||= today();
+    if (data.videosEdited !== undefined) data.videosCompleted = data.videosEdited;
+  }
   const assignedTo = data.assignedTo || (!manager ? req.user._id : undefined);
   const row = await Record.create({
     module: req.module,
@@ -260,12 +265,14 @@ export const updateRecord = async (req, res) => {
   if (req.module === 'invoices' && row.payments.length || req.module === 'salaries' && row.paidAt) throw fail(409, 'Paid financial records cannot be edited. Add an adjustment record instead.');
   const previousRecipients = new Set([row.assignedTo, ...(row.data.team || []), row.data.escalatedTo].filter(Boolean).map(String));
   let data = parse(recordSchema(req.module).partial(), clean(req.body));
+  if(req.module === 'performance') data = await preparePerformanceReview(req,data,row);
   if (!manager) {
     const limited = req.module === 'social-metrics' ? modules[req.module].fields.map(field => field.key).filter(key => key !== 'assignedTo') : ['tasks', 'video-projects'].includes(req.module) ? ['status', 'progress', 'deliveryUrl', 'deliveryStatus'] : modules[req.module].fields.map(f => f.key).filter(k => !['assignedTo', 'client', 'project', 'account', 'page', 'team', 'escalatedTo', 'editorialNotes'].includes(k));
     if (Object.keys(data).some(k => !limited.includes(k))) throw fail(403, 'Only a manager can change assignments or project details.');
     if (req.module === 'video-projects' && (['approved', 'delivered'].includes(data.status) || data.deliveryStatus === 'delivered')) throw fail(403, 'Only a manager can approve or deliver a video.');
     if (['media-reports', 'social-posts'].includes(req.module) && ['approved', 'published'].includes(data.status)) throw fail(403, 'Only a manager can approve or publish work.');
   }
+  if (req.module === 'work-reports' && data.videosEdited !== undefined) data.videosCompleted = data.videosEdited;
   if (req.module === 'social-metrics') data = clean(await prepareSocialMetric(req, data, row));else await validateLinks(req, {
     ...row.data,
     ...data
@@ -523,13 +530,14 @@ export const getRecordSummary = async (req, res) => {
           $ifNull: ['$data.engagements', 0]
         }
       },
+      followersGained: { $sum: { $ifNull: ['$data.followersGained', 0] } },
       progress: {
         $avg: '$data.progress'
       }
     }
   }]);
   const numeric = platforms.reduce((totals, row) => {
-    for (const key of ['posts', 'reach', 'impressions', 'likes', 'comments', 'shares', 'views', 'engagements']) totals[key] = (totals[key] || 0) + row[key];
+    for (const key of ['posts', 'followersGained', 'reach', 'impressions', 'likes', 'comments', 'shares', 'views', 'engagements']) totals[key] = (totals[key] || 0) + row[key];
     return totals;
   }, {});
   const snapshots = req.module === 'social-metrics' ? await Record.aggregate([{

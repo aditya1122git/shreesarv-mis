@@ -1,3 +1,4 @@
+import { upgradeWorkflowAccess } from './utils/workflowAccess.js';
 import { config, connectDatabase, disconnectDatabase } from './config/index.js';
 import { createApp } from './app.js';
 let server;
@@ -21,6 +22,7 @@ try {
   });
   console.log('\u{1F517} Connecting to MongoDB...');
   await connectDatabase();
+  await upgradeWorkflowAccess();
   console.log('\u2705 MongoDB connected successfully');
   await new Promise((resolve, reject) => {
     server = app.listen(config.port, '0.0.0.0', resolve);

@@ -44,6 +44,14 @@ export async function syncEmployeeAccounts(user, accounts, actor, session) {
         session
       });
     } else {
+      const escaped = account.username.replace(/[\\^$.*+?()[\]{}|]/g, character => '\\' + character);
+      const match = await Record.findOne({module:'social-accounts',archived:false,'data.platform':account.platform,'data.username':{$regex:'^@?'+escaped+'$',$options:'i'}}).session(session);
+      if(match) {
+        if(match.assignedTo && String(match.assignedTo)!==String(user._id)) throw fail(409,'This social account already belongs to another employee.');
+        if(match.assignedTo) throw fail(409,'This social account is already linked. Edit its existing row.');
+        match.assignedTo=user._id;match.title=title;match.data={...match.data,...data};await match.save({session});
+        continue;
+      }
       await Record.create([{
         module: 'social-accounts',
         code: account.code,

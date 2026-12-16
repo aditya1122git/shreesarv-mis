@@ -4,19 +4,19 @@ import { employeeSocialRoles } from '../../../shared/modules.js';
 import mongoose from 'mongoose';
 import { attachEmployeeAccounts, planEmployeeAccounts, syncEmployeeAccounts } from '../utils/employeeAccounts.js';
 import { z } from 'zod';
-import { User, Role, Department, Counter, nextCode } from '../models/index.js';
+import { User, Role, Department, Counter, Record, Attendance, Leave, Notification, nextCode } from '../models/index.js';
 import { fail, validId, audit } from '../utils/helpers.js';
 import { isAdmin, isHR, isMonitor } from '../middleware/authorization.js';
 import { publicUser } from '../utils/session.js';
 import { parse, employeeSchema, employeeCodeSchema, password } from '../utils/validation.js';
-import { saveFile, sendFile } from '../utils/files.js';
+import { saveFile, sendPrivateImage, removePrivateFile } from '../utils/files.js';
 export const getEmployeeOptions = async (req, res) => {
   // A minimal directory for assignment selectors; no private personnel data.
   const users = await User.find({
     status: {
       $nin: ['archived', 'terminated']
     }
-  }).select('name employeeCode department designation').sort({
+  }).select('name employeeCode department designation role').sort({
     employeeCode: 1
   });
   res.json(users);
@@ -152,7 +152,7 @@ export const uploadEmployeePhoto = async (req, res) => {
 export const downloadEmployeePhoto = async (req, res) => {
   if (String(req.user._id) !== req.params.id && !isHR(req.user)) throw fail(403, 'Private employee photo.');
   const user = await User.findById(validId(req.params.id));
-  return sendFile(res, user?.photo);
+  return sendPrivateImage(res, user?.photo, { download: req.query.download === '1' });
 };
 export const getEmployeeSocialAccounts = async (req, res) => {
   const employeeId = validId(req.params.id);
@@ -237,4 +237,27 @@ export const createEmployeeBatch = async (req, res) => {
   });
   await audit(req, 'Created employee batch (' + users.length + ')', 'employees', users[0]._id);
   res.status(201).json(await attachEmployeeAccounts(users.map(publicUser)));
+};
+
+export const removeEmployeePhoto = async (req,res) => {
+ if(String(req.user._id)!==req.params.id && !isHR(req.user)) throw fail(403,'You can only update your own photo.');
+ const user=await User.findById(validId(req.params.id));if(!user) throw fail(404,'Employee not found.');
+ await removePrivateFile(user.photo);user.photo=undefined;await user.save();await audit(req,'Removed profile photo','employees',user._id);res.json(publicUser(user));
+};
+
+export const deleteUnusedEmployee=async(req,res)=>{
+ if(!isAdmin(req.user))throw fail(403,'Only Super Admin can delete unused employee accounts.');
+ const data=parse(z.object({password:z.string().min(1).max(128)}).strict(),req.body);
+ const actor=await User.findById(req.user._id).select('+password');if(!(await bcrypt.compare(data.password,actor.password)))throw fail(403,'Login password is incorrect.');
+ const target=validId(req.params.id);if(target===String(req.user._id))throw fail(400,'You cannot delete your own signed-in account.');
+ let photo;
+ await mongoose.connection.transaction(async session=>{
+  const user=await User.findById(target).session(session);if(!user)throw fail(404,'Employee not found.');
+  if(user.role==='Super Admin')throw fail(409,'Archive administrator accounts instead of permanently deleting them.');
+  const history=await Record.exists({$or:[{assignedTo:target},{createdBy:target},{'data.team':target},{'data.escalatedTo':target},{'comments.author':target},{'attachments.uploadedBy':target},{'revisions.author':target},{'payments.recordedBy':target},{paidBy:target}]}).session(session);
+  if(history||await Attendance.exists({employee:target}).session(session)||await Leave.exists({$or:[{employee:target},{reviewer:target}]}).session(session))throw fail(409,'This employee has saved work, social accounts or attendance history. Archive the employee to preserve those records.');
+  photo=user.photo;await Counter.updateOne({_id:'employee'},{$addToSet:{reservedCodes:{$each:[user.employeeCode,...(user.employeeCodeHistory||[])]}}},{session,upsert:true});
+  await Notification.deleteMany({user:target}).session(session);await User.deleteOne({_id:target}).session(session);
+ });
+ await removePrivateFile(photo);await audit(req,'Deleted unused employee account','employees',target);res.json({message:'Unused employee account deleted. Its employee IDs remain retired.'});
 };

@@ -78,13 +78,14 @@ export function Profile() {
       address: user.address || '',
       ...(admin ? {
         employeeCode: user.employeeCode,
+        designation: user.designation || '',
         email: user.email
       } : {})
     }),
     [error, setError] = useState(null),
     [busy, setBusy] = useState(false),
     [passwordOpen, setPasswordOpen] = useState(false);
-  return <><PageHead eyebrow="YOUR WORKSPACE" title="My Profile & Security" description="Keep your details up to date and your account secure."><button className="btn btn-primary" onClick={() => setPasswordOpen(true)}><Icon name="lock" /> Update Password</button></PageHead>{error && <ErrorBox error={error} />}<div className="profile-grid"><aside className="panel profile-card"><Avatar name={user.name} /><h2>{user.name}</h2><p>{user.designation || user.role}</p><Badge value={user.status} /><div className="profile-identity"><span>Employee ID<strong>{user.employeeCode}</strong></span><span>Department<strong>{user.department || 'Unassigned'}</strong></span><span>Email<strong>{user.email}</strong></span><span>Role<strong>{user.role}</strong></span></div><label className="btn btn-white"><Icon name="camera" /> Update profile photo<input type="file" className="visually-hidden" accept="image/jpeg,image/png" disabled={busy} onChange={async event => {
+  return <><PageHead eyebrow="YOUR WORKSPACE" title="My Profile & Security" description="Keep your details up to date and your account secure."><button className="btn btn-primary" onClick={() => setPasswordOpen(true)}><Icon name="lock" /> Update Password</button></PageHead>{error && <ErrorBox error={error} />}<div className="profile-grid"><aside className="panel profile-card"><Avatar name={user.name} employee={user} /><h2>{user.name}</h2><p>{user.designation || user.role}</p><Badge value={user.status} /><div className="profile-identity"><span>Employee ID<strong>{user.employeeCode}</strong></span><span>Department<strong>{user.department || 'Unassigned'}</strong></span><span>Email<strong>{user.email}</strong></span><span>Role<strong>{user.role}</strong></span></div><label className="btn btn-white"><Icon name="camera" /> Update profile photo<input type="file" className="visually-hidden" accept="image/jpeg,image/png" disabled={busy} onChange={async event => {
             const file = event.target.files[0];
             if (!file) return;
             setBusy(true);
@@ -106,7 +107,7 @@ export function Profile() {
             } finally {
               setBusy(false);
             }
-          }} /></label>{user.photo && <button className="btn btn-link" onClick={() => window.open('/api/employees/' + user._id + '/photo', '_blank', 'noopener')}>View your photo</button>}</aside><div><section className="panel form-panel"><h2>Personal details</h2><p className="text-muted">Your everyday details, in one place.</p><form onSubmit={async event => {
+          }} /></label>{user.photo && <button className="btn btn-white" disabled={busy} onClick={async () => {setBusy(true);try {const saved=await api('/employees/'+user._id+'/photo',{method:'DELETE'});setUser({...user,...saved,photo:null,access:user.access});notify('Profile photo removed.');}catch(error){setError(error)}finally{setBusy(false)}}}>Remove photo</button>}{user.photo && <button className="btn btn-link" onClick={() => window.open('/api/employees/' + user._id + '/photo', '_blank', 'noopener')}>View your photo</button>}</aside><div><section className="panel form-panel"><h2>Personal details</h2><p className="text-muted">Your everyday details, in one place.</p><form onSubmit={async event => {
             event.preventDefault();
             setBusy(true);
             setError(null);
@@ -121,7 +122,7 @@ export function Profile() {
             } finally {
               setBusy(false);
             }
-          }}>{[['name', 'Full name', 'text'], ...(admin ? [['employeeCode', 'Employee ID', 'text'], ['email', 'Email address', 'email']] : []), ['phone', 'Phone number', 'tel'], ['address', 'Address', 'text']].map(([key, title, type]) => <div className="mb-3" key={key}><label className="form-label" htmlFor={'profile-' + key}>{title}</label><input className="form-control" id={'profile-' + key} type={type} value={form[key]} required={['name', 'email', 'employeeCode'].includes(key)} placeholder={key === 'employeeCode' ? 'EMP001' : undefined} maxLength={key === 'employeeCode' ? 12 : key === 'name' ? 120 : undefined} onChange={event => setForm({
+          }}>{[['name', 'Full name', 'text'], ...(admin ? [['employeeCode', 'Employee ID', 'text'], ['email', 'Email address', 'email'], ['designation','Designation','text']] : []), ['phone', 'Phone number', 'tel'], ['address', 'Address', 'text']].map(([key, title, type]) => <div className="mb-3" key={key}><label className="form-label" htmlFor={'profile-' + key}>{title}</label><input className="form-control" id={'profile-' + key} type={type} value={form[key]} required={['name', 'email', 'employeeCode'].includes(key)} placeholder={key === 'employeeCode' ? 'EMP001' : undefined} maxLength={key === 'employeeCode' ? 12 : key === 'name' ? 120 : undefined} onChange={event => setForm({
                 ...form,
                 [key]: key === 'employeeCode' ? event.target.value.toUpperCase() : event.target.value
               })} /></div>)}<button className="btn btn-primary" disabled={busy}>Save changes</button></form></section><MySocialAccounts employeeId={user._id} /></div></div>{passwordOpen && <UpdatePassword onClose={() => setPasswordOpen(false)} />}</>;
@@ -133,11 +134,13 @@ export function Notifications() {
     } = useApp(),
     [rows, setRows] = useState(null),
     [error, setError] = useState(null),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false), [category,setCategory]=useState('');
   const load = () => api('/notifications').then(setRows).catch(setError);
   useEffect(() => {
     load();
   }, []);
+  const notificationCategory=row=>row.link?.startsWith('/modules/')?row.link.split('/')[2].split('?')[0]:row.link==='/attendance'?'attendance':'general';
+  const filtered=(rows||[]).filter(row=>!category||notificationCategory(row)===category);
   return <><PageHead eyebrow="STAY IN THE LOOP" title="Notifications" description="Assignments, leave decisions and updates that matter to you.">{!monitor && <button className="btn btn-white" disabled={busy} onClick={async () => {
         setBusy(true);
         try {
@@ -164,7 +167,7 @@ export function Notifications() {
         } finally {
           setBusy(false);
         }
-      }}><Icon name="check-double" /> Mark all as read</button></PageHead>{error && <ErrorBox error={error} />}<section className="panel">{!rows ? <Loading /> : rows.length ? <div className="notifications-list">{rows.map(r => <Link key={r._id} to={r.link || '/'} onClick={() => {
+      }}><Icon name="check-double" /> Mark all as read</button></PageHead>{error && <ErrorBox error={error} />}<section className="panel"><div className="list-toolbar"><select className="form-select filter-select" aria-label="Notification category" value={category} onChange={event=>setCategory(event.target.value)}><option value="">All categories</option>{[...new Set((rows||[]).map(notificationCategory))].map(value=><option key={value} value={value}>{label(value)}</option>)}</select></div>{!rows ? <Loading /> : filtered.length ? <div className="notifications-list">{filtered.map(r => <Link key={r._id} to={r.link || '/'} onClick={() => {
           if (!r.read) api('/notifications/' + r._id + '/read', {
             method: 'PATCH'
           }).catch(() => {});

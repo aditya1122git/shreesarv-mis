@@ -13,7 +13,7 @@ export const listRoles = async (req, res) => {
 };
 export const updateRolePermissions = async (req, res) => {
   if (!isAdmin(req.user)) throw fail(403, 'Only Super Admin can configure role access.');
-  if (['Super Admin', 'Administration'].includes(req.params.name)) throw fail(400, 'Super Admin and read-only Administration are protected roles.');
+  if (['Super Admin', 'Administration'].includes(req.params.name)) throw fail(400, 'Super Admin and Administration are protected roles.');
   const keys = Object.keys(modules),
     data = parse(z.object({
       read: z.array(z.enum(keys)),
@@ -159,9 +159,7 @@ export const getDashboard = async (req, res) => {
   let finance = null;
   if (canManage(req.user, 'invoices')) {
     const rows = await Record.find({
-      module: {
-        $in: ['invoices', 'expenses', 'salaries']
-      },
+      $or: ['invoices','expenses','salaries'].filter(key=>canRead(req.user,key)).map(module=>({module,...scope(req.user,module)})),
       archived: false
     });
     let revenue = 0,

@@ -213,7 +213,7 @@ modules['media-reports'].fields.push(f('reporterName', 'Reporter / correspondent
 }), num('views', 'Recorded views / reach'), f('editorialNotes', 'Editorial notes', 'textarea'));
 modules['media-reports'].fields.find(field => field.key === 'category').options.push('news_story', 'press_release', 'event_coverage', 'investigative', 'social_bulletin');
 modules['media-reports'].fields.find(field => field.key === 'status').options.push('under_review', 'published', 'rejected');
-modules['work-reports'].fields.push(num('postsPublished', 'Posts published'), num('videosCompleted', 'Videos / edits completed'));
+modules['work-reports'].fields.push(num('postsPublished', 'Posts published'), num('videosCompleted', 'Videos / edits completed'), num('videosReceived', 'Videos received'), num('videosEdited', 'Videos edited'), num('videosDelivered', 'Videos delivered'));
 modules.expenses.fields.find(field => field.key === 'category').options.push('payroll', 'office');
 modules['social-posts'].fields.find(field => field.key === 'status').options.push('failed');
 modules['social-posts'].fields.find(field => field.key === 'activityType').options.push('photo');
@@ -224,6 +224,17 @@ modules.tickets.fields.push(f('category', 'Issue category', 'select', {
 }));
 modules.performance.fields.push(...[['taskScore', 'Task completion'], ['attendanceScore', 'Attendance'], ['projectScore', 'Project delivery'], ['videoScore', 'Video editing'], ['socialScore', 'Social media']].map(([key, label]) => num(key, label + ' score', 100)));
 modules.invoices.fields.push(num('subtotal', 'Subtotal (INR)'), num('tax', 'Tax (INR)'));
+modules['social-metrics'].fields.push(num('followersGained', 'Followers gained'));
+modules['work-reports'].fields.push(employee());
+modules.contracts.fields.push(f('referenceNumber', 'Reference number'));
+modules['social-accounts'].fields.push(f('description', 'Notes', 'textarea'));
+modules['social-posts'].fields.push(num('engagements', 'Engagements'), num('clicks', 'Clicks'));
+modules['social-posts'].fields.find(field => field.key === 'activityType').options.push('campaign', 'thread');
+modules.tasks.fields.find(field => field.key === 'status').options.push('rejected');
+modules.projects.fields.find(field => field.key === 'status').options.push('planning');
+modules['video-projects'].fields.find(field => field.key === 'status').options.push('assigned', 'editing_completed');
+modules.tickets.fields.find(field => field.key === 'priority').options.push('critical');
+modules.performance.fields.push(num('qualityRating', 'Manager quality rating (0 to 5)', 5));
 export const employeeSocialRoles = ['Media Person', 'Social Media Handler'];
 export const roleNames = ['Super Admin', 'Administration', 'Senior Manager', 'HR Manager', 'IT Manager', 'Project Manager', 'Social Media Manager', 'Social Media Handler', 'Media Person', 'Video Editor', 'Employee', 'Accountant'];
 export const recordPrefixes = {
@@ -289,8 +300,8 @@ export const defaultAccess = {
     manage: []
   },
   'Media Person': {
-    read: ['media-reports', 'tasks', 'projects', 'work-reports', 'announcements'],
-    write: ['media-reports', 'tasks', 'work-reports'],
+    read: ['media-reports', 'social-accounts', 'facebook-pages', 'social-metrics', 'tasks', 'projects', 'work-reports', 'announcements'],
+    write: ['media-reports', 'social-metrics', 'tasks', 'work-reports'],
     manage: []
   },
   'Video Editor': {

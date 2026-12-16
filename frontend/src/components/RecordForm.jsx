@@ -1,3 +1,4 @@
+import WorkReportForm from './WorkReportForm.jsx';
 import SocialMetricForm from './SocialMetricForm.jsx';
 import { useEffect, useState } from 'react';
 import { api, label } from '../api.js';
@@ -5,6 +6,7 @@ import { modules } from '../../../shared/modules.js';
 import { useApp } from '../context.jsx';
 import { Modal, ErrorBox } from './UI.jsx';
 export default function RecordForm(props) {
+  if (props.module === 'work-reports') return <WorkReportForm {...props} />;
   if (props.module === 'social-metrics') return <SocialMetricForm {...props} />;
   return <GenericRecordForm {...props} />;
 }
@@ -20,7 +22,8 @@ function GenericRecordForm({
       canRead
     } = useApp(),
     manager = canManage(module);
-  const fields = record && !manager ? m.fields.filter(f => (['tasks', 'video-projects'].includes(module) ? ['status', 'progress', 'deliveryUrl', 'deliveryStatus'] : m.fields.map(x => x.key).filter(k => !['assignedTo', 'client', 'project', 'account', 'page', 'team', 'escalatedTo', 'editorialNotes'].includes(k))).includes(f.key)) : m.fields.filter(f => manager || !['assignedTo', 'team', 'escalatedTo', 'editorialNotes'].includes(f.key));
+  const candidateFields = record && !manager ? m.fields.filter(f => (['tasks', 'video-projects'].includes(module) ? ['status', 'progress', 'deliveryUrl', 'deliveryStatus'] : m.fields.map(x => x.key).filter(k => !['assignedTo', 'client', 'project', 'account', 'page', 'team', 'escalatedTo', 'editorialNotes'].includes(k))).includes(f.key)) : m.fields.filter(f => manager || !['assignedTo', 'team', 'escalatedTo', 'editorialNotes'].includes(f.key));
+  const fields = module === 'social-accounts' ? candidateFields.filter(field => field.key !== 'assignedTo') : candidateFields;
   const [form, setForm] = useState(() => Object.fromEntries(fields.map(f => [f.key, record?.data?.[f.key] ?? (f.type === 'multirelation' ? [] : f.type === 'select' ? f.options[0] : f.type === 'number' ? 0 : '')]))),
     [options, setOptions] = useState({}),
     [error, setError] = useState(null),

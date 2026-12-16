@@ -1071,3 +1071,80 @@ test('Super Admin can update their own employee ID and email from My Profile',as
  await admin.patch('/api/auth/profile').send({name:before.name,phone:before.phone||'',address:before.address||'',employeeCode:before.employeeCode,email:before.email}).expect(200);
  assert.equal((await admin.get('/api/auth/me').expect(200)).body.employeeCode,before.employeeCode);
 });
+
+
+test('Legacy daily social and video reports preserve employee ownership and monitoring totals',async()=>{
+ const video=(await admin.post('/api/employees').send({name:'Daily Video Editor',email:'daily.video.editor@integration.test',role:'Video Editor',password:'VideoDaily@Test123'}).expect(201)).body;
+ const editor=request.agent(app);await signIn(editor,{identifier:video.employeeCode,password:'VideoDaily@Test123'});
+ const report=(await editor.post('/api/records/work-reports').send({title:'Edited client reel',description:'Completed reel delivery',reportDate:today(),videosReceived:4,videosEdited:3,videosDelivered:2,nextPlan:'Edit backlog'}).expect(201)).body;
+ assert.equal(String(report.assignedTo),video._id);assert.equal(report.data.videosCompleted,3);
+ await editor.post('/api/records/work-reports').send({title:'Invalid decimal',videosReceived:1.5}).expect(400);
+ await editor.post('/api/records/work-reports').send({title:'Spoofed owner',assignedTo:employee._id}).expect(403);
+ await other.patch('/api/records/work-reports/'+report._id).send({videosEdited:99}).expect(404);
+ await editor.patch('/api/records/work-reports/'+report._id).send({videosEdited:4}).expect(200);
+ const summary=(await monitor.get('/api/work-monitoring?period=daily&to='+today()).expect(200)).body.rows.find(row=>row._id===video._id);
+ assert.equal(summary.videosReceived,4);assert.equal(summary.videosEdited,4);assert.equal(summary.videosDelivered,2);assert.equal(summary.submitted,true);assert.equal(summary.hours,null);
+ const own=(await editor.get('/api/records/work-reports?employee='+video._id).expect(200)).body;
+ assert.equal(own.total,1);
+ const media=(await admin.post('/api/employees').send({name:'Media Metrics Person',email:'media.metrics.new@integration.test',role:'Media Person',password:'MediaDaily@Test123',socialAccounts:[{platform:'Instagram',username:'media.metrics.unique',url:'https://instagram.com/media.metrics.unique'}]}).expect(201)).body;
+ const mediaAgent=request.agent(app);await signIn(mediaAgent,{identifier:media.employeeCode,password:'MediaDaily@Test123'});
+ const options=(await mediaAgent.get('/api/records/social-metrics/accounts').expect(200)).body;
+ const metric=(await mediaAgent.post('/api/records/social-metrics').send({account:options[0]._id,posts:3,followers:110,followersGained:10}).expect(201)).body;
+ assert.equal(String(metric.assignedTo),media._id);
+ assert.equal((await mediaAgent.get('/api/records/social-metrics/summary').expect(200)).body.totals.followersGained,10);
+ await editor.get('/api/records/social-metrics/accounts').expect(403);
+});
+
+test('Administration can assign and reassign tasks without acquiring other edit permissions',async()=>{
+ const task=(await monitor.post('/api/work-monitoring/tasks').send({title:'Administration assignment',assignedTo:employee._id,priority:'medium',status:'pending',deadline:today()}).expect(201)).body;
+ assert.equal(String(task.assignedTo),String(employee._id));
+ await worker.get('/api/records/tasks/'+task._id).expect(200);
+ await worker.post('/api/work-monitoring/tasks').send({title:'Escalation bypass',assignedTo:peer._id,priority:'medium',status:'pending'}).expect(403);
+ await monitor.patch('/api/work-monitoring/tasks/'+task._id+'/assignment').send({assignedTo:peer._id,status:'completed'}).expect(400);
+ await monitor.patch('/api/work-monitoring/tasks/'+task._id+'/assignment').send({assignedTo:peer._id}).expect(200);
+ await worker.get('/api/records/tasks/'+task._id).expect(404);await other.get('/api/records/tasks/'+task._id).expect(200);
+ await monitor.patch('/api/records/tasks/'+task._id).send({status:'completed'}).expect(403);
+ await monitor.post('/api/records/projects').send({title:'Forbidden',status:'active'}).expect(403);
+});
+
+test('Employee onboarding reuses unassigned social profiles without offering cross-employee takeover',async()=>{
+ const account=(await admin.post('/api/records/social-accounts').send({title:'Official standalone profile',platform:'Instagram',username:'standalone.claim.unique',url:'https://instagram.com/standalone.claim.unique',status:'active'}).expect(201)).body;
+ const person=(await admin.post('/api/employees').send({name:'Profile Claim Handler',email:'profile.claim@integration.test',role:'Social Media Handler',password:'ProfileClaim@Test123',socialAccounts:[{platform:'Instagram',username:'standalone.claim.unique',url:'https://instagram.com/standalone.claim.unique'}]}).expect(201)).body;
+ assert.equal(person.socialAccounts.length,1);assert.equal(person.socialAccounts[0]._id,account._id);
+ assert.equal(await Record.countDocuments({module:'social-accounts','data.username':'standalone.claim.unique',archived:false}),1);
+ await admin.post('/api/employees').send({name:'Takeover Handler',email:'profile.takeover@integration.test',role:'Social Media Handler',password:'ProfileClaim@Test123',socialAccounts:[{platform:'Instagram',username:'standalone.claim.unique',url:'https://instagram.com/standalone.claim.unique'}]}).expect(409);
+ assert.equal(await User.exists({email:'profile.takeover@integration.test'}),null);
+});
+
+
+test('Studio, finance and system reference pages respect role scope and preserve live values',async()=>{
+ const finance=(await admin.get('/api/finance-overview?month='+today().slice(0,7)).expect(200)).body;
+ assert.equal(typeof finance.revenue,'number');assert.equal(typeof finance.expenses,'number');assert.ok(Array.isArray(finance.ledger));
+ await admin.get('/api/finance-overview?month=2026-99').expect(400);await monitor.get('/api/finance-overview').expect(403);await worker.get('/api/system-overview').expect(403);
+ const system=(await admin.get('/api/system-overview').expect(200)).body;assert.equal(system.database,'connected');assert.equal(system.mongoUri,undefined);assert.equal(system.secret,undefined);
+ const roster=(await admin.get('/api/studio-roster/video-projects').expect(200)).body;assert.ok(roster.some(row=>row.email===undefined&&row.role==='Video Editor'));await worker.get('/api/studio-roster/video-projects').expect(403);
+ const video=await User.findOne({email:'daily.video.editor@integration.test'});
+ const review=(await admin.post('/api/records/performance').send({title:'Restored quality rating',assignedTo:String(video._id),month:today().slice(0,7),qualityRating:4.5}).expect(201)).body;
+ assert.equal(review.data.quality,90);assert.equal(review.score,90);
+ await admin.post('/api/records/performance').send({title:'Out of range',assignedTo:String(video._id),month:today().slice(0,7),qualityRating:6}).expect(400);
+ await monitor.post('/api/work-monitoring/tasks').send({title:'Cannot pre-complete',assignedTo:String(video._id),priority:'medium',status:'completed',progress:100}).expect(403);
+});
+
+test('Unused-account deletion verifies password, retires IDs, and retains employees with history',async()=>{
+ const person=(await admin.post('/api/employees').send({name:'Unused Account',email:'unused.delete@integration.test',role:'Employee',password:'UnusedDelete@Test123'}).expect(201)).body;
+ await worker.delete('/api/employees/'+person._id).send({password:'irrelevant'}).expect(403);
+ await admin.delete('/api/employees/'+person._id).send({password:'incorrect'}).expect(403);assert.ok(await User.exists({_id:person._id}));
+ await admin.delete('/api/employees/'+person._id).send({password:adminPassword}).expect(200);assert.equal(await User.exists({_id:person._id}),null);
+ await admin.patch('/api/employees/'+peer._id).send({employeeCode:person.employeeCode}).expect(409);
+ await admin.delete('/api/employees/'+employee._id).send({password:adminPassword}).expect(409);assert.ok(await User.exists({_id:employee._id}));
+ const own=(await admin.get('/api/auth/me').expect(200)).body;await admin.delete('/api/employees/'+own._id).send({password:adminPassword}).expect(400);
+});
+
+test('Workflow permission upgrade runs once without reseeding users or resetting later role choices',async()=>{
+ const {Role}=await import('../src/models/index.js');const {upgradeWorkflowAccess}=await import('../src/utils/workflowAccess.js');
+ const role=await Role.findOne({name:'Media Person'});const original={read:[...role.read],write:[...role.write]};
+ await Role.updateOne({_id:role._id},{$pull:{read:{$in:['social-metrics','social-accounts','facebook-pages']},write:'social-metrics'},$unset:{workflowVersion:1}});
+ const userCount=await User.countDocuments();await upgradeWorkflowAccess();const upgraded=await Role.findById(role._id);assert.ok(upgraded.read.includes('social-metrics'));assert.ok(upgraded.write.includes('social-metrics'));assert.equal(upgraded.workflowVersion,1);
+ await Role.updateOne({_id:role._id},{$pull:{read:'social-metrics'}});await upgradeWorkflowAccess();assert.equal((await Role.findById(role._id)).read.includes('social-metrics'),false);assert.equal(await User.countDocuments(),userCount);
+ await Role.updateOne({_id:role._id},{$set:original});
+});

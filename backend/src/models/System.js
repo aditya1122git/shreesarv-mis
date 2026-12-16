@@ -4,6 +4,7 @@ export const Role = mongoose.model('Role', new Schema({
     type: String,
     unique: true
   },
+  workflowVersion: Number,
   read: [String],
   write: [String],
   manage: [String]
@@ -20,6 +21,7 @@ export const Department = mongoose.model('Department', new Schema({
   }
 }, opts));
 export const Counter = mongoose.model('Counter', new Schema({
+  reservedCodes: [String],
   _id: String,
   value: {
     type: Number,

@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { User, Record, Attendance } from '../models/index.js';
-import { isAdmin, isHR, isMonitor, canRead, scope } from '../middleware/authorization.js';
-import { fail, validId, today } from '../utils/helpers.js';
-import { parse } from '../utils/validation.js';
+import { User, Record, Attendance, Notification, nextCode } from '../models/index.js';
+import { isAdmin, isHR, isMonitor, canRead, canManage, scope } from '../middleware/authorization.js';
+import { fail, validId, today, audit } from '../utils/helpers.js';
+import { parse, id, recordSchema } from '../utils/validation.js';
 import { exportRows } from '../utils/reports.js';
 function interval(req) {
   const end = req.query.to ? parse(z.iso.date(), req.query.to) : today();
@@ -36,7 +36,7 @@ async function workRows(req) {
   }).select('name employeeCode department designation role').sort({
     employeeCode: 1
   }).limit(2000).lean();
-  const visible = ['tasks', 'projects', 'video-projects', 'social-accounts', 'social-posts', 'work-reports', 'performance'].filter(key => canRead(req.user, key));
+  const visible = ['tasks', 'projects', 'video-projects', 'social-accounts', 'social-posts', 'work-reports', 'social-metrics', 'performance'].filter(key => canRead(req.user, key));
   const records = await Record.find({
     module: {
       $in: visible
@@ -85,6 +85,12 @@ async function workRows(req) {
       }).length,
       reports: reports.length,
       tasksReported: reports.reduce((sum, record) => sum + (record.data.tasksCompleted || 0), 0),
+      postsCreated: reports.reduce((sum, row) => sum + (row.data.postsCreated || 0), 0),
+      postsPublished: reports.reduce((sum, row) => sum + (row.data.postsPublished || 0), 0),
+      videosReceived: reports.reduce((sum, row) => sum + (row.data.videosReceived || 0), 0),
+      videosEdited: reports.reduce((sum, row) => sum + (row.data.videosEdited ?? row.data.videosCompleted ?? 0), 0),
+      videosDelivered: reports.reduce((sum, row) => sum + (row.data.videosDelivered || 0), 0),
+      submitted: reports.length > 0,
       attendanceDays: isMonitor(req.user) ? null : days.filter(row => ['present', 'late', 'half_day'].includes(row.status)).length,
       hours: isMonitor(req.user) ? null : Math.round(days.reduce((sum, row) => sum + row.hours, 0) * 100) / 100,
       quality: review?.data.quality ?? null
@@ -111,6 +117,11 @@ export const exportWorkMonitoring = async (req, res) => {
     'Daily reports': row.reports,
     'Videos completed': row.videosCompleted,
     'Social posts': row.posts,
+    'Posts created (reported)': row.postsCreated,
+    'Posts published (reported)': row.postsPublished,
+    'Videos received (reported)': row.videosReceived,
+    'Videos edited (reported)': row.videosEdited,
+    'Videos delivered (reported)': row.videosDelivered,
     ...(row.attendanceDays !== null ? {
       'Days present': row.attendanceDays,
       'Work hours': row.hours
@@ -120,7 +131,7 @@ export const exportWorkMonitoring = async (req, res) => {
 };
 export const getEmployeeWork = async (req, res) => {
   const id = validId(req.params.id);
-  if (!management(req.user) && id !== String(req.user._id)) throw fail(403, 'Work monitoring access required.');
+  if (!management(req.user) && id !== String(req.user._id) && !['video-projects', 'media-reports', 'social-accounts'].some(module => canManage(req.user, module))) throw fail(403, 'Work monitoring access required.');
   if (!(await User.exists({
     _id: id
   }))) throw fail(404, 'Employee not found.');
@@ -139,7 +150,7 @@ export const getEmployeeWork = async (req, res) => {
           'data.team': id
         }]
       }]
-    }).select('title code module data.status data.progress data.deadline data.reportDate data.description data.tasksCompleted data.postsCreated data.postsPublished data.videosCompleted').sort({
+    }).select('title code module assignedTo data.status data.progress data.deadline data.reportDate data.description data.tasksCompleted data.postsCreated data.postsPublished data.videosCompleted data.videosReceived data.videosEdited data.videosDelivered').sort({
       updatedAt: -1
     }).limit(100).lean()
   })));
@@ -200,4 +211,69 @@ export const askOfficeAssistant = async (req, res) => {
       url: '/modules/' + key
     }))
   });
+};
+export const assignMonitoringTask = async (req, res) => {
+  if (!isMonitor(req.user) && !canManage(req.user, 'tasks')) throw fail(403, 'Task assignment access required.');
+  const data = parse(recordSchema('tasks'), req.body);
+  if (data.status !== 'pending' || data.progress) throw fail(403, 'New assigned tasks must start pending with zero progress.');
+  if (!data.assignedTo) throw fail(400, 'Choose an employee.');
+  if (!(await User.exists({
+    _id: data.assignedTo,
+    status: {
+      $nin: ['archived', 'terminated']
+    }
+  }))) throw fail(400, 'Employee unavailable.');
+  if (data.project && !(await Record.exists({
+    _id: data.project,
+    module: 'projects',
+    archived: false
+  }))) throw fail(400, 'Project unavailable.');
+  const row = await Record.create({
+    module: 'tasks',
+    code: await nextCode('tasks', 'TSK-'),
+    title: data.title,
+    data,
+    assignedTo: data.assignedTo,
+    createdBy: req.user._id
+  });
+  await Notification.create({
+    user: data.assignedTo,
+    title: 'New task assigned',
+    message: row.title,
+    link: '/modules/tasks?record=' + row._id
+  });
+  await audit(req, 'Assigned task', 'tasks', row._id);
+  res.status(201).json(row);
+};
+export const reassignMonitoringTask = async (req, res) => {
+  if (!isMonitor(req.user) && !canManage(req.user, 'tasks')) throw fail(403, 'Task assignment access required.');
+  const data = parse(z.object({
+    assignedTo: id
+  }).strict(), req.body);
+  if (!(await User.exists({
+    _id: data.assignedTo,
+    status: {
+      $nin: ['archived', 'terminated']
+    }
+  }))) throw fail(400, 'Employee unavailable.');
+  const row = await Record.findOne({
+    _id: validId(req.params.id),
+    module: 'tasks',
+    archived: false
+  });
+  if (!row) throw fail(404, 'Task unavailable.');
+  row.assignedTo = data.assignedTo;
+  row.data = {
+    ...row.data,
+    assignedTo: data.assignedTo
+  };
+  await row.save();
+  await Notification.create({
+    user: data.assignedTo,
+    title: 'Task reassigned',
+    message: row.title,
+    link: '/modules/tasks?record=' + row._id
+  });
+  await audit(req, 'Reassigned task', 'tasks', row._id);
+  res.json(row);
 };

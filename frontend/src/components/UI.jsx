@@ -6,10 +6,10 @@ export const Icon = ({
 export const Badge = ({
   value
 }) => <span className={`status status-${String(value).replaceAll(' ', '_')}`}>{String(value || '—').replaceAll('_', ' ')}</span>;
-export const Avatar = ({
-  name = '',
-  small = false
-}) => <span className={`avatar ${small ? 'avatar-sm' : ''}`}>{name.split(' ').slice(0, 2).map(s => s[0]).join('') || 'SS'}</span>;
+export function Avatar({name='',small=false,employee}) {
+ const [failed,setFailed]=useState(false);useEffect(()=>setFailed(false),[employee?.photo]);
+ return <span className={'avatar '+(small?'avatar-sm':'')}>{employee?.photo&&!failed?<img src={'/api/employees/'+employee._id+'/photo?v='+encodeURIComponent(employee.photo)} alt={name} onError={()=>setFailed(true)}/>:name.split(' ').slice(0,2).map(s=>s[0]).join('')||'SS'}</span>;
+}
 export function Loading() {
   return <div className="loading"><span className="spinner-border spinner-border-sm" /> Loading your workspace…</div>;
 }
