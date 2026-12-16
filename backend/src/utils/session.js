@@ -18,6 +18,7 @@ export function session(req, res, user) {
 export function publicUser(user) {
   const u = user.toObject();
   delete u.password;
+  delete u.employeeCodeHistory;
   delete u.tokenVersion;
   return {
     ...u,

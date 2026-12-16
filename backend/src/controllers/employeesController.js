@@ -1,10 +1,14 @@
 import bcrypt from 'bcryptjs';
+import { applyEmployeeIdentity } from '../utils/employeeIdentity.js';
+import { employeeSocialRoles } from '../../../shared/modules.js';
+import mongoose from 'mongoose';
+import { attachEmployeeAccounts, planEmployeeAccounts, syncEmployeeAccounts } from '../utils/employeeAccounts.js';
 import { z } from 'zod';
-import { User, Role, Counter, nextCode } from '../models/index.js';
+import { User, Role, Department, Counter, nextCode } from '../models/index.js';
 import { fail, validId, audit } from '../utils/helpers.js';
 import { isAdmin, isHR, isMonitor } from '../middleware/authorization.js';
 import { publicUser } from '../utils/session.js';
-import { parse, employeeSchema, password } from '../utils/validation.js';
+import { parse, employeeSchema, employeeCodeSchema, password } from '../utils/validation.js';
 import { saveFile, sendFile } from '../utils/files.js';
 export const getEmployeeOptions = async (req, res) => {
   // A minimal directory for assignment selectors; no private personnel data.
@@ -29,7 +33,7 @@ export const listEmployees = async (req, res) => {
   const users = await User.find().sort({
     employeeCode: 1
   }).limit(2000);
-  res.json(users.map(u => {
+  res.json(await attachEmployeeAccounts(users.map(u => {
     const data = publicUser(u);
     if (!isHR(req.user)) {
       delete data.salary;
@@ -39,23 +43,38 @@ export const listEmployees = async (req, res) => {
       delete data.email;
     }
     return data;
-  }));
+  })));
 };
 export const createEmployee = async (req, res) => {
   if (!isHR(req.user)) throw fail(403, 'Only HR and Super Admin can create employees.');
   const data = parse(employeeSchema, req.body);
-  if (!data.password) throw fail(400, 'An initial password of at least 12 characters is required.');
+  if (!data.password) throw fail(400, 'An initial password of at least 8 characters with uppercase, lowercase, number and special character is required.');
   if (!(await Role.exists({
     name: data.role
   }))) throw fail(400, 'Choose a valid role.');
   if (!isAdmin(req.user) && data.role !== 'Employee') throw fail(403, 'Only Super Admin can assign privileged roles.');
-  const user = await User.create({
-    ...data,
-    password: await bcrypt.hash(data.password, 12),
-    employeeCode: await nextCode('employee', 'EMP')
+  const {
+    socialAccounts,
+    ...details
+  } = data;
+  if (socialAccounts?.length && !employeeSocialRoles.includes(data.role)) throw fail(400, 'Employee profile social accounts apply only to Media Person and Social Media Handler roles.');
+  if (socialAccounts?.some(account => account._id)) throw fail(400, 'New employees cannot take over existing social accounts.');
+  const accounts = await planEmployeeAccounts(socialAccounts);
+  const employeeCode = await nextCode('employee', 'EMP');
+  const hash = await bcrypt.hash(details.password, 12);
+  let user;
+  await mongoose.connection.transaction(async session => {
+    [user] = await User.create([{
+      ...details,
+      password: hash,
+      employeeCode
+    }], {
+      session
+    });
+    await syncEmployeeAccounts(user, accounts, req.user._id, session);
   });
   await audit(req, 'Created employee', 'employees', user._id);
-  res.status(201).json(publicUser(user));
+  res.status(201).json((await attachEmployeeAccounts([publicUser(user)]))[0]);
 };
 export const updateEmployee = async (req, res) => {
   if (!isHR(req.user)) throw fail(403, 'HR access required.');
@@ -63,7 +82,10 @@ export const updateEmployee = async (req, res) => {
   if (!user) throw fail(404, 'Employee not found.');
   const data = parse(employeeSchema.omit({
     password: true
+  }).extend({
+    employeeCode: employeeCodeSchema.optional()
   }).partial(), req.body);
+  if (!isAdmin(req.user) && (data.employeeCode && data.employeeCode !== user.employeeCode || data.email && data.email !== user.email)) throw fail(403, 'Only Super Admin can update employee IDs or email addresses.');
   if (!isAdmin(req.user) && (data.role || user.role === 'Super Admin')) throw fail(403, 'Only Super Admin can change roles or administrator accounts.');
   if (data.role && !(await Role.exists({
     name: data.role
@@ -76,11 +98,24 @@ export const updateEmployee = async (req, res) => {
       }
     })) <= 1) throw fail(400, 'Keep at least one active Super Admin.');
   }
-  Object.assign(user, data);
-  if (data.role || ['archived', 'terminated'].includes(data.status)) user.tokenVersion += 1;
-  await user.save();
+  const {
+    socialAccounts,
+    ...details
+  } = data;
+  const accounts = await planEmployeeAccounts(socialAccounts);
+  if (socialAccounts?.length && !employeeSocialRoles.includes(details.role || user.role)) throw fail(400, 'Employee profile social accounts apply only to Media Person and Social Media Handler roles.');
+  const revokeSessions = details.role && details.role !== user.role || ['archived', 'terminated'].includes(details.status);
+  await mongoose.connection.transaction(async session => {
+    await applyEmployeeIdentity(user, details, session);
+    Object.assign(user, details);
+    if (revokeSessions) user.tokenVersion += 1;
+    await user.save({
+      session
+    });
+    await syncEmployeeAccounts(user, accounts, req.user._id, session);
+  });
   await audit(req, 'Updated employee', 'employees', user._id);
-  res.json(publicUser(user));
+  res.json((await attachEmployeeAccounts([publicUser(user)]))[0]);
 };
 export const resetEmployeePassword = async (req, res) => {
   if (!isAdmin(req.user)) throw fail(403, 'Only Super Admin can reset credentials.');
@@ -118,4 +153,88 @@ export const downloadEmployeePhoto = async (req, res) => {
   if (String(req.user._id) !== req.params.id && !isHR(req.user)) throw fail(403, 'Private employee photo.');
   const user = await User.findById(validId(req.params.id));
   return sendFile(res, user?.photo);
+};
+export const getEmployeeSocialAccounts = async (req, res) => {
+  const employeeId = validId(req.params.id);
+  if (String(req.user._id) !== employeeId && !isHR(req.user) && !isMonitor(req.user) && req.user.role !== 'Senior Manager' && req.user.role !== 'Social Media Manager') throw fail(403, 'Employee social accounts are private to the assigned employee and management.');
+  if (!(await User.exists({
+    _id: employeeId
+  }))) throw fail(404, 'Employee not found.');
+  res.json((await attachEmployeeAccounts([{
+    _id: employeeId
+  }]))[0].socialAccounts);
+};
+export const listDepartments = async (req, res) => {
+  const [configured, used] = await Promise.all([Department.find().sort({
+    name: 1
+  }).lean(), User.distinct('department')]);
+  res.json([...new Set([...configured.map(row => row.name), ...used].filter(Boolean))].sort());
+};
+export const createDepartment = async (req, res) => {
+  if (!isHR(req.user)) throw fail(403, 'HR access required.');
+  const data = parse(z.object({
+    name: z.string().trim().min(2).max(100)
+  }).strict(), req.body);
+  const row = await Department.findOneAndUpdate({
+    key: data.name.toLowerCase()
+  }, {
+    $setOnInsert: {
+      ...data,
+      key: data.name.toLowerCase()
+    }
+  }, {
+    upsert: true,
+    returnDocument: 'after'
+  });
+  await audit(req, 'Created department', 'employees', row._id);
+  res.status(201).json({
+    name: row.name
+  });
+};
+export const createEmployeeBatch = async (req, res) => {
+  if (!isHR(req.user)) throw fail(403, 'HR access required.');
+  const data = parse(z.object({
+    employees: z.array(employeeSchema).min(1).max(50)
+  }).strict(), req.body);
+  const emails = data.employees.map(employee => employee.email);
+  if (new Set(emails).size !== emails.length) throw fail(400, 'Duplicate email in this batch.');
+  if (await User.exists({
+    email: {
+      $in: emails
+    }
+  })) throw fail(409, 'An email in this batch already belongs to an employee.');
+  const roles = await Role.find().distinct('name');
+  const plans = [];
+  for (const employee of data.employees) {
+    if (!employee.password) throw fail(400, 'Each employee needs an initial password.');
+    if (!roles.includes(employee.role)) throw fail(400, 'Choose a valid role for every employee.');
+    if (!isAdmin(req.user) && employee.role !== 'Employee') throw fail(403, 'Only Super Admin can assign privileged roles.');
+    if (employee.socialAccounts?.length && !employeeSocialRoles.includes(employee.role)) throw fail(400, 'Employee profile social accounts apply only to Media Person and Social Media Handler roles.');
+    if (employee.socialAccounts?.some(account => account._id)) throw fail(400, 'New employees cannot take over existing social accounts.');
+    const {
+      socialAccounts,
+      ...details
+    } = employee;
+    plans.push({
+      details: {
+        ...details,
+        employeeCode: await nextCode('employee', 'EMP'),
+        password: await bcrypt.hash(employee.password, 12)
+      },
+      accounts: await planEmployeeAccounts(socialAccounts)
+    });
+  }
+  let users;
+  await mongoose.connection.transaction(async session => {
+    users = [];
+    for (const plan of plans) {
+      const [user] = await User.create([plan.details], {
+        session
+      });
+      await syncEmployeeAccounts(user, plan.accounts, req.user._id, session);
+      users.push(user);
+    }
+  });
+  await audit(req, 'Created employee batch (' + users.length + ')', 'employees', users[0]._id);
+  res.status(201).json(await attachEmployeeAccounts(users.map(publicUser)));
 };

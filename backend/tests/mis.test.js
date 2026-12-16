@@ -1,199 +1,1073 @@
-import test,{before,after,mock} from 'node:test'
-import assert from 'node:assert/strict'
-import path from 'node:path'
-import fs from 'node:fs'
-import os from 'node:os'
-import crypto from 'node:crypto'
-import {MongoMemoryReplSet} from 'mongodb-memory-server'
-import request from 'supertest'
-import mongoose from 'mongoose'
-process.env.NODE_ENV='test'
-process.env.JWT_SECRET_KEY=crypto.randomBytes(48).toString('hex')
-const adminPassword='IntegrationAdmin@Test123'
-
-process.env.MONGOMS_DOWNLOAD_DIR=path.resolve('../.cache/mongodb')
-process.env.MONGOMS_DOWNLOAD_IGNORE_MISSING_HEADER='true'
-const {config}=await import('../src/config/index.js')
-const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'shreesarv-mis-'))
-config.uploadDir=tmp
-const {createApp}=await import('../src/app.js')
-const {seed,referenceAccounts}=await import('../scripts/seed.js')
-const {User,Record,Leave,Captcha}=await import('../src/models/index.js')
-const {today}=await import('../src/utils/helpers.js')
-let mongo,app,admin,worker,other,monitor,employee,peer
-async function challenge(agent,headers={}){
+import test, { before, beforeEach, after, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
+import crypto from 'node:crypto';
+import { MongoMemoryReplSet } from 'mongodb-memory-server';
+import request from 'supertest';
+import mongoose from 'mongoose';
+process.env.NODE_ENV = 'test';
+process.env.JWT_SECRET_KEY = crypto.randomBytes(48).toString('hex');
+const adminPassword = 'IntegrationAdmin@Test123';
+process.env.MONGOMS_DOWNLOAD_DIR = path.resolve('../.cache/mongodb');
+process.env.MONGOMS_DOWNLOAD_IGNORE_MISSING_HEADER = 'true';
+const {
+  config
+} = await import('../src/config/index.js');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shreesarv-mis-'));
+config.uploadDir = tmp;
+const {
+  createApp
+} = await import('../src/app.js');
+const {
+  seed,
+  referenceAccounts
+} = await import('../scripts/seed.js');
+const {
+  User,
+  Record,
+  Leave,
+  Captcha
+} = await import('../src/models/index.js');
+const {
+  today
+} = await import('../src/utils/helpers.js');
+const {
+  loginLimit,
+  captchaLimit,
+  apiLimit,
+  attendanceDeleteLimit
+} = await import('../src/middleware/security.js');
+beforeEach(async () => {
+  for (const limiter of [loginLimit, captchaLimit, apiLimit, attendanceDeleteLimit]) for (const key of ['::ffff:127.0.0.1', '127.0.0.1', '::1']) await limiter.resetKey(key);
+});
+let mongo, app, admin, worker, other, monitor, employee, peer;
+async function challenge(agent, headers = {}) {
   // Deterministic randomness in tests only; the real API never exposes its answer.
-  const random=mock.method(crypto,'randomInt',(min,max)=>max===undefined?0:min)
-  try{
-    const response=await agent.get('/api/auth/captcha').set(headers).expect(200)
-    const svg=Buffer.from(response.body.image.split(',')[1],'base64').toString('utf8')
-    assert.ok(!svg.includes('<text'))
-    return {id:response.body.id,answer:'AAAAA',cookie:response.headers['set-cookie'][0].split(';')[0],setCookie:response.headers['set-cookie'][0]}
-  }finally{random.mock.restore()}
-}
-async function signIn(agent,credentials){const c=await challenge(agent);return agent.post('/api/auth/login').send({...credentials,captchaId:c.id,captchaAnswer:c.answer}).expect(200)}
-
-before(async()=>{mongo=await MongoMemoryReplSet.create({replSet:{count:1},binary:{version:'7.0.31',downloadDir:process.env.MONGOMS_DOWNLOAD_DIR}});await mongoose.connect(mongo.getUri(),{dbName:'mis_test'});await seed({accounts:[{name:'Integration Admin',email:'admin@integration.test',role:'Super Admin',password:adminPassword}],credentialsFile:null});app=createApp();admin=request.agent(app);await signIn(admin,{identifier:'EMP001',password:adminPassword})}, {timeout:300000})
-after(async()=>{await mongoose.disconnect();if(mongo)await mongo.stop();fs.rmSync(tmp,{recursive:true,force:true})})
-
-test('Login CAPTCHA rejects missing, wrong, expired, replayed and cross-browser challenges',async()=>{
-  const guest=request.agent(app),credentials={identifier:'EMP001',password:adminPassword}
-  await guest.post('/api/auth/login').send(credentials).expect(400)
-  let c=await challenge(guest)
-  await guest.post('/api/auth/login').send({...credentials,captchaId:c.id,captchaAnswer:'WRONG'}).expect(400)
-  await guest.post('/api/auth/login').set('Cookie',c.cookie).send({...credentials,captchaId:c.id,captchaAnswer:c.answer}).expect(400)
-  c=await challenge(guest)
-  await Captcha.updateOne({_id:c.id},{$set:{expiresAt:new Date(Date.now()-1000)}})
-  await guest.post('/api/auth/login').send({...credentials,captchaId:c.id,captchaAnswer:c.answer}).expect(400)
-  const old=await challenge(guest);c=await challenge(guest)
-  assert.equal(await Captcha.exists({_id:old.id}),null)
-  await request(app).post('/api/auth/login').send({...credentials,captchaId:c.id,captchaAnswer:c.answer}).expect(400)
-  await guest.post('/api/auth/login').send({...credentials,captchaId:c.id,captchaAnswer:c.answer.toLowerCase()}).expect(400)
-  c=await challenge(guest)
-  await guest.post('/api/auth/login').send({...credentials,captchaId:c.id,captchaAnswer:c.answer}).expect(200)
-  await guest.post('/api/auth/login').set('Cookie',c.cookie).send({...credentials,captchaId:c.id,captchaAnswer:c.answer}).expect(400)
-})
-
-test('Authentication, employee counter, role isolation and private attendance',async()=>{
-  for (const endpoint of ['/health','/api/health']) {
-    const health=await request(app).get(endpoint).expect(200)
-    assert.equal(health.body.service,'Shreesarv MIS')
-    assert.equal(health.body.database,'connected')
+  const random = mock.method(crypto, 'randomInt', (min, max) => max === undefined ? 0 : min);
+  try {
+    const response = await agent.get('/api/auth/captcha').set(headers).expect(200);
+    const svg = Buffer.from(response.body.image.split(',')[1], 'base64').toString('utf8');
+    assert.ok(!svg.includes('<text'));
+    return {
+      id: response.body.id,
+      answer: 'AAAAA',
+      cookie: response.headers['set-cookie'][0].split(';')[0],
+      setCookie: response.headers['set-cookie'][0]
+    };
+  } finally {
+    random.mock.restore();
   }
-  await request(app).get('/api/dashboard').expect(401)
-  await request(app).post('/api/auth/login').set('Origin','https://untrusted.example').send({identifier:'EMP001',password:adminPassword}).expect(403)
-  employee=(await admin.post('/api/employees').send({name:'Riya Worker',email:'riya@integration.test',role:'Employee',password:'WorkerPassword@Test123'}).expect(201)).body
-  assert.equal(employee.employeeCode,'EMP002');assert.equal(employee.password,undefined)
-  await admin.patch('/api/employees/'+employee._id).send({status:'archived'}).expect(200)
-  peer=(await admin.post('/api/employees').send({name:'Karan Worker',email:'karan@integration.test',role:'Employee',password:'WorkerPassword@Test123'}).expect(201)).body
-  assert.equal(peer.employeeCode,'EMP003')
-  await admin.patch('/api/employees/'+employee._id).send({status:'active'}).expect(200)
-  const observer=(await admin.post('/api/employees').send({name:'Read Only',email:'observer@integration.test',role:'Administration',password:'ObserverPassword@Test123'}).expect(201)).body
-  worker=request.agent(app);other=request.agent(app);monitor=request.agent(app)
-  await signIn(worker,{identifier:employee.employeeCode,password:'WorkerPassword@Test123'})
-  await signIn(other,{identifier:peer.employeeCode,password:'WorkerPassword@Test123'})
-  await signIn(monitor,{identifier:observer.employeeCode,password:'ObserverPassword@Test123'})
-  const task=(await admin.post('/api/records/tasks').send({title:'Assigned only to Riya',assignedTo:employee._id,status:'pending',priority:'high'}).expect(201)).body
-  assert.equal((await worker.get('/api/records/tasks').expect(200)).body.total,1)
-  assert.equal((await other.get('/api/records/tasks').expect(200)).body.total,0)
-  await other.get('/api/records/tasks/'+task._id).expect(404)
-  await worker.patch('/api/records/tasks/'+task._id).send({assignedTo:peer._id}).expect(403)
-  await worker.patch('/api/records/tasks/'+task._id).send({status:'completed',progress:100}).expect(200)
-  await worker.get('/api/records/expenses').expect(403)
-  await monitor.post('/api/records/work-reports').send({title:'Cannot write'}).expect(403)
-  await monitor.get('/api/attendance').expect(403)
-  await worker.post('/api/attendance/check-in').attach('file',Buffer.from('MZnotajpeg'),'fake.jpg').expect(400)
-  const jpg=Buffer.from([255,216,255,224,0,16,74,70,73,70,255,217])
-  const attendance=(await worker.post('/api/attendance/check-in').attach('file',jpg,'selfie.jpg').expect(201)).body
-  await worker.post('/api/attendance/check-in').attach('file',jpg,'selfie.jpg').expect(409)
-  await other.get(`/api/attendance/${attendance._id}/photo/in`).expect(404)
-  await request(app).get(`/api/attendance/${attendance._id}/photo/in`).expect(401)
-  await admin.get(`/api/attendance/${attendance._id}/photo/in`).expect(200)
-  await worker.post('/api/attendance/check-out').attach('file',jpg,'selfie.jpg').expect(200)
-  await worker.post('/api/attendance/check-out').attach('file',jpg,'selfie.jpg').expect(409)
-})
-test('Leave approvals deduct once and retain balance on replay',async()=>{
-  const leave=(await worker.post('/api/attendance/leaves').send({type:'annual',startDate:today(),endDate:today(),reason:'Personal work'}).expect(201)).body
-  const results=await Promise.all([admin.post(`/api/attendance/leaves/${leave._id}/review`).send({decision:'approved'}),admin.post(`/api/attendance/leaves/${leave._id}/review`).send({decision:'approved'})])
-  assert.deepEqual(results.map(r=>r.status).sort(),[200,409])
-  assert.equal((await User.findById(employee._id)).leaveBalance.annual,17)
-  assert.equal((await Leave.findById(leave._id)).status,'approved')
-})
-test('Validation, finance payments, payroll uniqueness and exports',async()=>{
-  await admin.post('/api/records/social-accounts').send({title:'Unsupported',platform:'TikTok',status:'active'}).expect(400)
-  await admin.post('/api/records/tasks').send({title:'Bad progress',status:'pending',priority:'low',progress:150}).expect(400)
-  const invoice=(await admin.post('/api/records/invoices').send({title:'Client invoice',amount:1000,status:'sent'}).expect(201)).body
-  const results=await Promise.all([admin.post(`/api/records/invoices/${invoice._id}/payments`).send({amount:700,reference:'PAY-1',date:today()}),admin.post(`/api/records/invoices/${invoice._id}/payments`).send({amount:700,reference:'PAY-2',date:today()})])
-  assert.deepEqual(results.map(r=>r.status).sort(),[200,409])
-  const paid=await admin.post(`/api/records/invoices/${invoice._id}/payments`).send({amount:300,reference:'PAY-3',date:today()}).expect(200)
-  assert.equal(paid.body.balance,0);assert.equal(paid.body.paymentStatus,'paid')
-  await admin.patch(`/api/records/invoices/${invoice._id}`).send({amount:1500}).expect(409)
-  await admin.delete(`/api/records/invoices/${invoice._id}`).expect(409)
-  const salaryBody={title:'Salary',assignedTo:employee._id,month:today().slice(0,7),basic:30000,allowances:2000,deductions:1000}
-  const salary=(await admin.post('/api/records/salaries').send(salaryBody).expect(201)).body
-  assert.equal(salary.net,31000)
-  await admin.post('/api/records/salaries').send(salaryBody).expect(409)
-  await admin.post(`/api/records/salaries/${salary._id}/disburse`).expect(200)
-  await admin.post(`/api/records/salaries/${salary._id}/disburse`).expect(409)
-  const pdf=await admin.get('/api/records/invoices/export/pdf').expect(200)
-  assert.equal(pdf.headers['content-type'],'application/pdf')
-  const excel=await admin.get('/api/attendance/report/excel?month='+today().slice(0,7)).expect(200)
-  assert.match(excel.headers['content-type'],/spreadsheetml/)
-  const dash=await admin.get('/api/dashboard').expect(200);assert.equal(dash.body.finance.revenue,1000)
-})
-test('Role configuration and revoked sessions',async()=>{
-  await admin.put('/api/roles/Administration').send({read:['tasks'],write:['tasks'],manage:[]}).expect(400)
-  await worker.get('/api/audit').expect(403)
-  await worker.post('/api/auth/logout').expect(200)
-  await worker.get('/api/auth/me').expect(401)
-  assert.ok(await Record.countDocuments()>0)
-})
-test('Cross-module codes, project milestones, report periods and broadcasts',async()=>{
-  const social=(await admin.post('/api/records/social-accounts').send({title:'Company Instagram',platform:'Instagram',status:'active',assignedTo:peer._id}).expect(201)).body
-  const post=(await admin.post('/api/records/social-posts').send({title:'Launch story',platform:'Instagram',status:'scheduled',account:social._id,scheduledDate:today(),assignedTo:peer._id}).expect(201)).body
-  assert.notEqual(social.code,post.code)
-  assert.equal((await other.get('/api/records/social-posts').expect(403)).status,403)
-  const project=(await admin.post('/api/records/projects').send({title:'Website launch',status:'active',assignedTo:peer._id}).expect(201)).body
-  await admin.post(`/api/records/projects/${project._id}/milestones`).send({title:'Design sign-off',deadline:today()}).expect(201)
-  let detail=(await admin.get(`/api/records/projects/${project._id}`).expect(200)).body
-  assert.equal(detail.milestones.length,1)
-  await other.patch(`/api/records/projects/${project._id}/milestones/${detail.milestones[0]._id}`).send({completed:true}).expect(403)
-  await admin.patch(`/api/records/projects/${project._id}/milestones/${detail.milestones[0]._id}`).send({completed:true}).expect(200)
-  await admin.post('/api/records/announcements').send({title:'Company update',description:'A new internal announcement.'}).expect(201)
-  assert.ok((await other.get('/api/notifications').expect(200)).body.some(n=>n.title==='Company update'))
-  await other.post('/api/records/work-reports').send({title:'Today’s work',reportDate:today()}).expect(201)
-  assert.equal((await other.get(`/api/records/work-reports?from=${today()}&to=${today()}`).expect(200)).body.total,1)
-  await admin.get('/api/records/communications/export/excel').expect(200)
-  const first=(await admin.post('/api/notifications/deadlines').expect(200)).body.message
-  const second=(await admin.post('/api/notifications/deadlines').expect(200)).body.message
-  assert.match(second,/^0 new/)
-})
+}
+async function signIn(agent, credentials) {
+  const c = await challenge(agent);
+  return agent.post('/api/auth/login').send({
+    ...credentials,
+    captchaId: c.id,
+    captchaAnswer: c.answer
+  }).expect(200);
+}
+before(async () => {
+  mongo = await MongoMemoryReplSet.create({
+    replSet: {
+      count: 1
+    },
+    binary: {
+      version: '7.0.31',
+      downloadDir: process.env.MONGOMS_DOWNLOAD_DIR
+    }
+  });
+  await mongoose.connect(mongo.getUri(), {
+    dbName: 'mis_test'
+  });
+  await seed({
+    accounts: [{
+      name: 'Integration Admin',
+      email: 'admin@integration.test',
+      role: 'Super Admin',
+      password: adminPassword
+    }],
+    credentialsFile: null
+  });
+  app = createApp();
+  admin = request.agent(app);
+  await signIn(admin, {
+    identifier: 'EMP001',
+    password: adminPassword
+  });
+}, {
+  timeout: 300000
+});
+after(async () => {
+  await mongoose.disconnect();
+  if (mongo) await mongo.stop();
+  fs.rmSync(tmp, {
+    recursive: true,
+    force: true
+  });
+});
+test('Login CAPTCHA rejects missing, wrong, expired, replayed and cross-browser challenges', async () => {
+  const guest = request.agent(app),
+    credentials = {
+      identifier: 'EMP001',
+      password: adminPassword
+    };
+  await guest.post('/api/auth/login').send(credentials).expect(400);
+  let c = await challenge(guest);
+  await guest.post('/api/auth/login').send({
+    ...credentials,
+    captchaId: c.id,
+    captchaAnswer: 'WRONG'
+  }).expect(400);
+  await guest.post('/api/auth/login').set('Cookie', c.cookie).send({
+    ...credentials,
+    captchaId: c.id,
+    captchaAnswer: c.answer
+  }).expect(400);
+  c = await challenge(guest);
+  await Captcha.updateOne({
+    _id: c.id
+  }, {
+    $set: {
+      expiresAt: new Date(Date.now() - 1000)
+    }
+  });
+  await guest.post('/api/auth/login').send({
+    ...credentials,
+    captchaId: c.id,
+    captchaAnswer: c.answer
+  }).expect(400);
+  const old = await challenge(guest);
+  c = await challenge(guest);
+  assert.equal(await Captcha.exists({
+    _id: old.id
+  }), null);
+  await request(app).post('/api/auth/login').send({
+    ...credentials,
+    captchaId: c.id,
+    captchaAnswer: c.answer
+  }).expect(400);
+  await guest.post('/api/auth/login').send({
+    ...credentials,
+    captchaId: c.id,
+    captchaAnswer: c.answer.toLowerCase()
+  }).expect(400);
+  c = await challenge(guest);
+  await guest.post('/api/auth/login').send({
+    ...credentials,
+    captchaId: c.id,
+    captchaAnswer: c.answer
+  }).expect(200);
+  await guest.post('/api/auth/login').set('Cookie', c.cookie).send({
+    ...credentials,
+    captchaId: c.id,
+    captchaAnswer: c.answer
+  }).expect(400);
+});
+test('Authentication, employee counter, role isolation and private attendance', async () => {
+  for (const endpoint of ['/health', '/api/health']) {
+    const health = await request(app).get(endpoint).expect(200);
+    assert.equal(health.body.service, 'Shreesarv MIS');
+    assert.equal(health.body.database, 'connected');
+  }
+  await request(app).get('/api/dashboard').expect(401);
+  await request(app).post('/api/auth/login').set('Origin', 'https://untrusted.example').send({
+    identifier: 'EMP001',
+    password: adminPassword
+  }).expect(403);
+  employee = (await admin.post('/api/employees').send({
+    name: 'Riya Worker',
+    email: 'riya@integration.test',
+    role: 'Employee',
+    password: 'WorkerPassword@Test123'
+  }).expect(201)).body;
+  assert.equal(employee.employeeCode, 'EMP002');
+  assert.equal(employee.password, undefined);
+  await admin.patch('/api/employees/' + employee._id).send({
+    status: 'archived'
+  }).expect(200);
+  peer = (await admin.post('/api/employees').send({
+    name: 'Karan Worker',
+    email: 'karan@integration.test',
+    role: 'Employee',
+    password: 'WorkerPassword@Test123'
+  }).expect(201)).body;
+  assert.equal(peer.employeeCode, 'EMP003');
+  await admin.patch('/api/employees/' + employee._id).send({
+    status: 'active'
+  }).expect(200);
+  const observer = (await admin.post('/api/employees').send({
+    name: 'Read Only',
+    email: 'observer@integration.test',
+    role: 'Administration',
+    password: 'ObserverPassword@Test123'
+  }).expect(201)).body;
+  worker = request.agent(app);
+  other = request.agent(app);
+  monitor = request.agent(app);
+  await signIn(worker, {
+    identifier: employee.employeeCode,
+    password: 'WorkerPassword@Test123'
+  });
+  await signIn(other, {
+    identifier: peer.employeeCode,
+    password: 'WorkerPassword@Test123'
+  });
+  await signIn(monitor, {
+    identifier: observer.employeeCode,
+    password: 'ObserverPassword@Test123'
+  });
+  const task = (await admin.post('/api/records/tasks').send({
+    title: 'Assigned only to Riya',
+    assignedTo: employee._id,
+    status: 'pending',
+    priority: 'high'
+  }).expect(201)).body;
+  assert.equal((await worker.get('/api/records/tasks').expect(200)).body.total, 1);
+  assert.equal((await other.get('/api/records/tasks').expect(200)).body.total, 0);
+  await other.get('/api/records/tasks/' + task._id).expect(404);
+  await worker.patch('/api/records/tasks/' + task._id).send({
+    assignedTo: peer._id
+  }).expect(403);
+  await worker.patch('/api/records/tasks/' + task._id).send({
+    status: 'completed',
+    progress: 100
+  }).expect(200);
+  await worker.get('/api/records/expenses').expect(403);
+  await monitor.post('/api/records/work-reports').send({
+    title: 'Cannot write'
+  }).expect(403);
+  await monitor.get('/api/attendance').expect(403);
+  await worker.post('/api/attendance/check-in').attach('file', Buffer.from('MZnotajpeg'), 'fake.jpg').expect(400);
+  const jpg = Buffer.from([255, 216, 255, 224, 0, 16, 74, 70, 73, 70, 255, 217]);
+  const attendance = (await worker.post('/api/attendance/check-in').attach('file', jpg, 'selfie.jpg').expect(201)).body;
+  await worker.post('/api/attendance/check-in').attach('file', jpg, 'selfie.jpg').expect(409);
+  await other.get(`/api/attendance/${attendance._id}/photo/in`).expect(404);
+  await request(app).get(`/api/attendance/${attendance._id}/photo/in`).expect(401);
+  await admin.get(`/api/attendance/${attendance._id}/photo/in`).expect(200);
+  await worker.post('/api/attendance/check-out').attach('file', jpg, 'selfie.jpg').expect(200);
+  await worker.post('/api/attendance/check-out').attach('file', jpg, 'selfie.jpg').expect(409);
+});
+test('Leave approvals deduct once and retain balance on replay', async () => {
+  const leave = (await worker.post('/api/attendance/leaves').send({
+    type: 'annual',
+    startDate: today(),
+    endDate: today(),
+    reason: 'Personal work'
+  }).expect(201)).body;
+  const results = await Promise.all([admin.post(`/api/attendance/leaves/${leave._id}/review`).send({
+    decision: 'approved'
+  }), admin.post(`/api/attendance/leaves/${leave._id}/review`).send({
+    decision: 'approved'
+  })]);
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+  assert.equal((await User.findById(employee._id)).leaveBalance.annual, 17);
+  assert.equal((await Leave.findById(leave._id)).status, 'approved');
+});
+test('Validation, finance payments, payroll uniqueness and exports', async () => {
+  await admin.post('/api/records/social-accounts').send({
+    title: 'Unsupported',
+    platform: 'TikTok',
+    status: 'active'
+  }).expect(400);
+  await admin.post('/api/records/tasks').send({
+    title: 'Bad progress',
+    status: 'pending',
+    priority: 'low',
+    progress: 150
+  }).expect(400);
+  const invoice = (await admin.post('/api/records/invoices').send({
+    title: 'Client invoice',
+    amount: 1000,
+    status: 'sent'
+  }).expect(201)).body;
+  const results = await Promise.all([admin.post(`/api/records/invoices/${invoice._id}/payments`).send({
+    amount: 700,
+    reference: 'PAY-1',
+    date: today()
+  }), admin.post(`/api/records/invoices/${invoice._id}/payments`).send({
+    amount: 700,
+    reference: 'PAY-2',
+    date: today()
+  })]);
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+  const paid = await admin.post(`/api/records/invoices/${invoice._id}/payments`).send({
+    amount: 300,
+    reference: 'PAY-3',
+    date: today()
+  }).expect(200);
+  assert.equal(paid.body.balance, 0);
+  assert.equal(paid.body.paymentStatus, 'paid');
+  await admin.patch(`/api/records/invoices/${invoice._id}`).send({
+    amount: 1500
+  }).expect(409);
+  await admin.delete(`/api/records/invoices/${invoice._id}`).expect(409);
+  const salaryBody = {
+    title: 'Salary',
+    assignedTo: employee._id,
+    month: today().slice(0, 7),
+    basic: 30000,
+    allowances: 2000,
+    deductions: 1000
+  };
+  const salary = (await admin.post('/api/records/salaries').send(salaryBody).expect(201)).body;
+  assert.equal(salary.net, 31000);
+  await admin.post('/api/records/salaries').send(salaryBody).expect(409);
+  await admin.post(`/api/records/salaries/${salary._id}/disburse`).expect(200);
+  await admin.post(`/api/records/salaries/${salary._id}/disburse`).expect(409);
+  const pdf = await admin.get('/api/records/invoices/export/pdf').expect(200);
+  assert.equal(pdf.headers['content-type'], 'application/pdf');
+  const excel = await admin.get('/api/attendance/report/excel?month=' + today().slice(0, 7)).expect(200);
+  assert.match(excel.headers['content-type'], /spreadsheetml/);
+  const dash = await admin.get('/api/dashboard').expect(200);
+  assert.equal(dash.body.finance.revenue, 1000);
+});
+test('Role configuration and revoked sessions', async () => {
+  await admin.put('/api/roles/Administration').send({
+    read: ['tasks'],
+    write: ['tasks'],
+    manage: []
+  }).expect(400);
+  await worker.get('/api/audit').expect(403);
+  await worker.post('/api/auth/logout').expect(200);
+  await worker.get('/api/auth/me').expect(401);
+  assert.ok((await Record.countDocuments()) > 0);
+});
+test('Cross-module codes, project milestones, report periods and broadcasts', async () => {
+  const social = (await admin.post('/api/records/social-accounts').send({
+    title: 'Company Instagram',
+    platform: 'Instagram',
+    status: 'active',
+    assignedTo: peer._id
+  }).expect(201)).body;
+  const post = (await admin.post('/api/records/social-posts').send({
+    title: 'Launch story',
+    platform: 'Instagram',
+    status: 'scheduled',
+    account: social._id,
+    scheduledDate: today(),
+    assignedTo: peer._id
+  }).expect(201)).body;
+  assert.notEqual(social.code, post.code);
+  assert.equal((await other.get('/api/records/social-posts').expect(403)).status, 403);
+  const project = (await admin.post('/api/records/projects').send({
+    title: 'Website launch',
+    status: 'active',
+    assignedTo: peer._id
+  }).expect(201)).body;
+  await admin.post(`/api/records/projects/${project._id}/milestones`).send({
+    title: 'Design sign-off',
+    deadline: today()
+  }).expect(201);
+  let detail = (await admin.get(`/api/records/projects/${project._id}`).expect(200)).body;
+  assert.equal(detail.milestones.length, 1);
+  await other.patch(`/api/records/projects/${project._id}/milestones/${detail.milestones[0]._id}`).send({
+    completed: true
+  }).expect(403);
+  await admin.patch(`/api/records/projects/${project._id}/milestones/${detail.milestones[0]._id}`).send({
+    completed: true
+  }).expect(200);
+  await admin.post('/api/records/announcements').send({
+    title: 'Company update',
+    description: 'A new internal announcement.'
+  }).expect(201);
+  assert.ok((await other.get('/api/notifications').expect(200)).body.some(n => n.title === 'Company update'));
+  await other.post('/api/records/work-reports').send({
+    title: 'Today’s work',
+    reportDate: today()
+  }).expect(201);
+  assert.equal((await other.get(`/api/records/work-reports?from=${today()}&to=${today()}`).expect(200)).body.total, 1);
+  await admin.get('/api/records/communications/export/excel').expect(200);
+  const first = (await admin.post('/api/notifications/deadlines').expect(200)).body.message;
+  const second = (await admin.post('/api/notifications/deadlines').expect(200)).body.message;
+  assert.match(second, /^0 new/);
+});
+test('Reference account seeding is repeatable and never resets existing credentials', async () => {
+  const credentialsFile = path.join(tmp, 'seed-credentials.json');
+  const before = await User.findOne({
+    employeeCode: 'EMP001'
+  }).select('+password');
+  const first = await seed({
+    credentialsFile
+  });
+  assert.equal(first.created.length, 6);
+  assert.equal(first.preserved.length, 1);
+  const firstReport = JSON.parse(fs.readFileSync(credentialsFile, 'utf8'));
+  assert.equal(firstReport.accounts.length, 6);
+  assert.ok(firstReport.accounts.every(a => a.password.length >= 12));
+  assert.equal(new Set(firstReport.accounts.map(a => a.password)).size, 6);
+  const second = await seed({
+    credentialsFile
+  });
+  assert.equal(second.created.length, 0);
+  assert.equal(second.preserved.length, 7);
+  const after = await User.findOne({
+    employeeCode: 'EMP001'
+  }).select('+password');
+  assert.equal(after.password, before.password);
+  for (const account of referenceAccounts.filter(a => a.role !== 'Super Admin')) assert.equal(await User.countDocuments({
+    email: account.email
+  }), 1);
+});
+test('Production origin checks work behind the VPS reverse proxy', async () => {
+  const original = config.production;
+  config.production = true;
+  try {
+    const sameSite = await request(app).post('/api/auth/login').set('Host', 'mis.example.com').set('X-Forwarded-Proto', 'https').set('Origin', 'https://mis.example.com').send({});
+    assert.equal(sameSite.status, 400);
+    assert.equal(sameSite.headers['access-control-allow-origin'], 'https://mis.example.com');
+    await request(app).post('/api/auth/login').set('Host', 'mis.example.com').set('X-Forwarded-Proto', 'https').set('Origin', 'https://untrusted.example').send({}).expect(403);
+  } finally {
+    config.production = original;
+  }
+});
+test('Production CAPTCHA and session cookies support HTTP and stay Secure over HTTPS', async () => {
+  const original = config.production;
+  config.production = true;
+  try {
+    const guest = request.agent(app),
+      credentials = {
+        identifier: 'EMP001',
+        password: adminPassword
+      };
+    let c = await challenge(guest);
+    assert.doesNotMatch(c.setCookie, /; Secure(?:;|$)/i);
+    const login = await guest.post('/api/auth/login').send({
+      ...credentials,
+      captchaId: c.id,
+      captchaAnswer: c.answer
+    }).expect(200);
+    const httpSession = login.headers['set-cookie'].find(value => value.startsWith('mis_session='));
+    assert.doesNotMatch(httpSession, /; Secure(?:;|$)/i);
+    assert.match(httpSession, /HttpOnly/);
+    assert.match(httpSession, /SameSite=Strict/);
+    await guest.get('/api/auth/me').expect(200);
+    c = await challenge(request(app), {
+      'X-Forwarded-Proto': 'https'
+    });
+    assert.match(c.setCookie, /; Secure(?:;|$)/i);
+    const secureLogin = await request(app).post('/api/auth/login').set('X-Forwarded-Proto', 'https').set('Cookie', c.cookie).send({
+      ...credentials,
+      captchaId: c.id,
+      captchaAnswer: c.answer
+    }).expect(200);
+    assert.match(secureLogin.headers['set-cookie'].find(value => value.startsWith('mis_session=')), /; Secure(?:;|$)/i);
+  } finally {
+    config.production = original;
+  }
+});
+test('Employee social profiles save atomically, stay scoped and preserve unrelated updates', async () => {
+  await signIn(worker, {
+    identifier: employee.employeeCode,
+    password: 'WorkerPassword@Test123'
+  });
+  const credentials = {
+    name: 'Social Handler One',
+    email: 'handler.one@integration.test',
+    role: 'Social Media Handler',
+    password: 'HandlerPassword@Test123'
+  };
+  const profiles = [{
+    platform: 'Facebook',
+    username: '@office.fb',
+    url: 'https://facebook.com/office.fb'
+  }, {
+    platform: 'Instagram',
+    username: '@office.ig',
+    url: 'https://instagram.com/office.ig'
+  }, {
+    platform: 'X',
+    username: '@office_x',
+    url: 'https://x.com/office_x'
+  }];
+  const created = (await admin.post('/api/employees').send({
+    ...credentials,
+    socialAccounts: profiles
+  }).expect(201)).body;
+  assert.equal(created.socialAccounts.length, 3);
+  assert.equal(created.socialAccounts[0].username, 'office.fb');
+  assert.equal(created.password, undefined);
+  const handler = request.agent(app);
+  await signIn(handler, {
+    identifier: created.employeeCode,
+    password: credentials.password
+  });
+  assert.equal((await handler.get('/api/records/social-accounts').expect(200)).body.total, 3);
+  assert.equal((await handler.get('/api/employees/' + created._id + '/social-accounts').expect(200)).body.length, 3);
+  await worker.get('/api/employees/' + created._id + '/social-accounts').expect(403);
+  await admin.patch('/api/employees/' + created._id).send({
+    phone: '9876543210'
+  }).expect(200);
+  assert.equal((await admin.get('/api/employees/' + created._id + '/social-accounts')).body.length, 3);
+  const before = await User.findById(created._id);
+  await admin.patch('/api/employees/' + created._id).send({
+    name: 'Must roll back',
+    socialAccounts: [{
+      _id: String(new mongoose.Types.ObjectId()),
+      platform: 'X',
+      username: 'intruder',
+      url: 'https://x.com/intruder'
+    }]
+  }).expect(400);
+  assert.equal((await User.findById(created._id)).name, before.name);
+  assert.equal((await admin.get('/api/employees/' + created._id + '/social-accounts')).body.length, 3);
+  const retained = created.socialAccounts.slice(0, 2).map(({
+    _id,
+    platform,
+    title,
+    username,
+    url,
+    followers,
+    status
+  }) => ({
+    _id,
+    platform,
+    title,
+    username,
+    url,
+    followers,
+    status
+  }));
+  await admin.patch('/api/employees/' + created._id).send({
+    socialAccounts: retained
+  }).expect(200);
+  assert.equal((await handler.get('/api/records/social-accounts')).body.total, 2);
+  assert.equal(await Record.countDocuments({
+    module: 'social-accounts',
+    assignedTo: created._id,
+    archived: true
+  }), 1);
+  await admin.post('/api/employees').send({
+    ...credentials,
+    email: 'invalid-profile@integration.test',
+    socialAccounts: [{
+      platform: 'Instagram',
+      username: 'valid',
+      url: 'javascript:alert(1)'
+    }]
+  }).expect(400);
+  assert.equal(await User.exists({
+    email: 'invalid-profile@integration.test'
+  }), null);
+  const dept = (await admin.post('/api/employees/departments').send({
+    name: 'Digital Operations'
+  }).expect(201)).body;
+  assert.equal(dept.name, 'Digital Operations');
+  assert.ok((await handler.get('/api/employees/departments')).body.includes('Digital Operations'));
+});
+test('Batch employee IDs reject duplicates and enforce HR role boundaries', async () => {
+  const make = (name, email, role = 'Employee') => ({
+    name,
+    email,
+    role,
+    password: 'BatchPassword@Test123'
+  });
+  const rows = [make('Batch Employee A', 'batch.a@integration.test'), make('Batch Employee B', 'batch.b@integration.test')];
+  const created = (await admin.post('/api/employees/bulk').send({
+    employees: rows
+  }).expect(201)).body;
+  assert.equal(created.length, 2);
+  assert.notEqual(created[0].employeeCode, created[1].employeeCode);
+  assert.equal(Number(created[1].employeeCode.slice(3)) - Number(created[0].employeeCode.slice(3)), 1);
+  assert.ok(created.every(row => !row.password));
+  await admin.post('/api/employees/bulk').send({
+    employees: [make('Duplicate A', 'duplicate@integration.test'), make('Duplicate B', 'duplicate@integration.test')]
+  }).expect(400);
+  assert.equal(await User.exists({
+    email: 'duplicate@integration.test'
+  }), null);
+  await admin.post('/api/employees/bulk').send({
+    employees: [make('Existing', 'batch.a@integration.test'), make('Not Created', 'not.created@integration.test')]
+  }).expect(409);
+  assert.equal(await User.exists({
+    email: 'not.created@integration.test'
+  }), null);
+  const hrProfile = (await admin.post('/api/employees').send(make('HR Operator', 'hr.operator@integration.test', 'HR Manager')).expect(201)).body;
+  const hr = request.agent(app);
+  await signIn(hr, {
+    identifier: hrProfile.employeeCode,
+    password: 'BatchPassword@Test123'
+  });
+  await hr.post('/api/employees/bulk').send({
+    employees: [make('Forbidden Admin', 'forbidden.admin@integration.test', 'Super Admin')]
+  }).expect(403);
+  await worker.post('/api/employees/bulk').send({
+    employees: [make('Forbidden Employee', 'forbidden.employee@integration.test')]
+  }).expect(403);
+});
+test('HR manual attendance keeps photos and is audited; worker cannot change it', async () => {
+  const record = await mongoose.model('Attendance').findOne({
+    employee: employee._id,
+    date: today()
+  });
+  const entry = {
+    employee: employee._id,
+    date: today(),
+    status: 'present',
+    hours: 8,
+    lateMinutes: 0,
+    notes: 'Approved correction after attendance review'
+  };
+  await worker.post('/api/attendance/manual').send(entry).expect(403);
+  const saved = (await admin.post('/api/attendance/manual').send(entry).expect(200)).body;
+  assert.equal(saved.manual, true);
+  assert.equal(saved.hours, 8);
+  assert.equal(saved.inPhoto, record.inPhoto);
+  assert.ok(await mongoose.model('Audit').exists({
+    module: 'attendance',
+    action: /Recorded manual attendance/
+  }));
+  await admin.post('/api/attendance/manual').send({
+    ...entry,
+    status: 'absent',
+    hours: 8
+  }).expect(400);
+  await admin.post('/api/attendance/manual').send({
+    ...entry,
+    date: '2099-01-01'
+  }).expect(400);
+});
+test('Social accounts, team-assigned Pages and analytics retain role isolation', async () => {
+  const make = async (name, email) => (await admin.post('/api/employees').send({
+    name,
+    email,
+    role: 'Social Media Handler',
+    password: 'MediaHandler@Test123'
+  }).expect(201)).body;
+  const one = await make('Page Handler A', 'page.a@integration.test'),
+    two = await make('Page Handler B', 'page.b@integration.test'),
+    outsider = await make('Other Handler', 'page.c@integration.test');
+  const a = request.agent(app),
+    b = request.agent(app),
+    c = request.agent(app);
+  for (const [agent, person] of [[a, one], [b, two], [c, outsider]]) await signIn(agent, {
+    identifier: person.employeeCode,
+    password: 'MediaHandler@Test123'
+  });
+  const account = (await admin.post('/api/records/social-accounts').send({
+    title: 'Page Social Account',
+    platform: 'Facebook',
+    username: 'page.account',
+    url: 'https://facebook.com/page.account',
+    assignedTo: one._id,
+    status: 'active'
+  }).expect(201)).body;
+  const page = (await admin.post('/api/records/facebook-pages').send({
+    title: 'Shared Page',
+    assignedTo: one._id,
+    team: [two._id],
+    followers: 100,
+    likes: 30,
+    status: 'active'
+  }).expect(201)).body;
+  await b.get('/api/records/facebook-pages/' + page._id).expect(200);
+  await c.get('/api/records/facebook-pages/' + page._id).expect(404);
+  await a.post('/api/records/social-metrics').send({
+    title: 'Wrong platform',
+    platform: 'Instagram',
+    account: account._id,
+    entryDate: today(),
+    reach: 20
+  }).expect(400);
+  await a.post('/api/records/social-metrics').send({
+    title: 'Daily profile metrics',
+    platform: 'Facebook',
+    account: account._id,
+    page: page._id,
+    entryDate: today(),
+    username: 'page.account',
+    url: 'https://facebook.com/page.account',
+    reach: 123,
+    impressions: 300,
+    followers: 110,
+    description: 'Daily campaign results'
+  }).expect(201);
+  await b.post('/api/records/social-metrics').send({
+    title: 'Other handler metrics',
+    platform: 'Facebook',
+    page: page._id,
+    entryDate: today(),
+    reach: 50,
+    impressions: 90
+  }).expect(201);
+  const summary = (await a.get('/api/records/social-metrics/summary?from=' + today() + '&to=' + today())).body;
+  assert.equal(summary.totals.reach, 123);
+  assert.equal(summary.totals.impressions, 300);
+  assert.equal(summary.totals.followers, 110);
+  assert.equal((await c.get('/api/records/social-metrics/summary')).body.total, 0);
+  await a.post('/api/records/social-posts').send({
+    title: 'Self approval',
+    platform: 'Facebook',
+    account: account._id,
+    status: 'approved'
+  }).expect(403);
+  const detail = (await admin.get('/api/records/facebook-pages/' + page._id).expect(200)).body;
+  assert.equal(detail.related.find(group => group.module === 'social-metrics').rows.length, 2);
+  const directory = (await admin.get('/api/employees')).body.find(employee => employee._id === one._id);
+  assert.ok(directory.socialAccounts.some(profile => profile.username === 'page.account'));
+});
+test('Video file categories and revision decisions are tracked and cannot be self-approved', async () => {
+  const editorProfile = (await admin.post('/api/employees').send({
+    name: 'Video Operator',
+    email: 'video.operator@integration.test',
+    role: 'Video Editor',
+    password: 'VideoPassword@Test123'
+  }).expect(201)).body;
+  const editor = request.agent(app);
+  await signIn(editor, {
+    identifier: editorProfile.employeeCode,
+    password: 'VideoPassword@Test123'
+  });
+  const project = (await admin.post('/api/records/video-projects').send({
+    title: 'Legacy video production',
+    assignedTo: editorProfile._id,
+    status: 'editing',
+    deliveryStatus: 'not_delivered',
+    clientName: 'Campaign client'
+  }).expect(201)).body;
+  const video = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(32)]);
+  await editor.post('/api/records/video-projects/' + project._id + '/attachments').field('category', 'raw').attach('file', video, {
+    filename: 'raw.mp4',
+    contentType: 'video/mp4'
+  }).expect(201);
+  await editor.post('/api/records/video-projects/' + project._id + '/revisions').send({
+    notes: 'First cut ready for review',
+    status: 'submitted'
+  }).expect(201);
+  await editor.post('/api/records/video-projects/' + project._id + '/revisions').send({
+    notes: 'Attempted self approval',
+    status: 'approved'
+  }).expect(403);
+  await editor.patch('/api/records/video-projects/' + project._id).send({
+    deliveryStatus: 'delivered'
+  }).expect(403);
+  await admin.post('/api/records/video-projects/' + project._id + '/revisions').send({
+    notes: 'Please adjust the intro',
+    status: 'revision_required'
+  }).expect(201);
+  const detail = (await editor.get('/api/records/video-projects/' + project._id)).body;
+  assert.equal(detail.attachments[0].category, 'raw');
+  assert.equal(detail.revisions.length, 2);
+  assert.equal(detail.data.status, 'revision_required');
+  await other.get('/api/records/video-projects/' + project._id).expect(403);
+});
+test('Work monitoring and exports preserve read-only access and financial privacy', async () => {
+  const project = (await admin.post('/api/records/projects').send({
+    title: 'Private budget project',
+    assignedTo: employee._id,
+    team: [peer._id],
+    budget: 123456,
+    status: 'active'
+  }).expect(201)).body;
+  const monitorView = (await monitor.get('/api/records/projects/' + project._id).expect(200)).body;
+  assert.equal(monitorView.data.budget, undefined);
+  const summary = (await monitor.get('/api/work-monitoring?period=weekly').expect(200)).body;
+  assert.ok(summary.rows.some(row => row._id === employee._id));
+  assert.ok(summary.rows.every(row => row.salary === undefined && row.attendanceDays === null && row.hours === null));
+  const own = (await worker.get('/api/work-monitoring').expect(200)).body;
+  assert.equal(own.rows.length, 1);
+  assert.equal(own.rows[0]._id, employee._id);
+  await worker.get('/api/work-monitoring/employees/' + peer._id).expect(403);
+  const work = (await monitor.get('/api/work-monitoring/employees/' + employee._id).expect(200)).body;
+  assert.ok(work.every(group => !['salaries', 'invoices', 'expenses'].includes(group.module)));
+  assert.ok(work.flatMap(group => group.rows).every(row => row.data.budget === undefined));
+  await monitor.get('/api/work-monitoring/export/excel?period=monthly').expect(200).expect('Content-Type', /spreadsheetml/);
+  await monitor.post('/api/attendance/manual').send({}).expect(403);
+});
+test('Office helper returns scoped live data and cannot expose restricted modules', async () => {
+  const response = (await worker.post('/api/assistant').send({
+    message: 'Summarize tasks'
+  }).expect(200)).body;
+  assert.match(response.answer, /tasks:/);
+  assert.ok(response.links.every(link => link.url === '/modules/tasks'));
+  await worker.post('/api/assistant').send({
+    message: 'Social media overview'
+  }).expect(403);
+  await monitor.post('/api/assistant').send({
+    message: 'Attendance today'
+  }).expect(403);
+  await request(app).post('/api/assistant').send({
+    message: 'Office report'
+  }).expect(401);
+  await admin.post('/api/assistant').send({
+    message: 'Office report'
+  }).expect(200);
+});
+test('Existing reviews, single-record payroll exports and advanced filters remain compatible', async () => {
+  const review = (await admin.post('/api/records/performance').send({
+    title: 'Legacy three-score review',
+    assignedTo: employee._id,
+    month: today().slice(0, 7),
+    quality: 90,
+    delivery: 80,
+    teamwork: 70
+  }).expect(201)).body;
+  assert.equal(review.score, 80);
+  const invoice = (await admin.post('/api/records/invoices').send({
+    title: 'Invoice with legacy tax fields',
+    subtotal: 1000,
+    tax: 180,
+    status: 'sent'
+  }).expect(201)).body;
+  assert.equal(invoice.data.amount, 1180);
+  const payment = (await admin.post('/api/records/invoices/' + invoice._id + '/payments').send({
+    amount: 180,
+    reference: 'UPI payment reference',
+    method: 'upi',
+    date: today()
+  }).expect(200)).body;
+  assert.equal(payment.payments[0].method, 'upi');
+  assert.equal(payment.balance, 1000);
+  const profile = await User.findOne({
+    email: 'page.a@integration.test'
+  });
+  const records = (await admin.get('/api/records/social-metrics?employee=' + profile._id).expect(200)).body;
+  const summary = (await admin.get('/api/records/social-metrics/summary?employee=' + profile._id).expect(200)).body;
+  assert.equal(summary.total, records.total);
+  assert.equal(summary.totals.reach, 123);
+  assert.ok((await admin.get('/api/records/social-accounts?search=page%2Eaccount').expect(200)).body.rows.some(record => record.data.username === 'page.account'));
+  await admin.get('/api/records/invoices/export/excel?recordId=' + invoice._id).expect(200).expect('Content-Type', /spreadsheetml/);
+});
+test('A manual absence does not block a later camera check-in or permit checkout without check-in', async () => {
+  await admin.post('/api/attendance/manual').send({
+    employee: peer._id,
+    date: today(),
+    status: 'absent',
+    hours: 0,
+    lateMinutes: 0,
+    notes: 'Initial attendance placeholder'
+  }).expect(200);
+  const image = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(24)]);
+  await other.post('/api/attendance/check-out').attach('file', image, {
+    filename: 'selfie.png',
+    contentType: 'image/png'
+  }).expect(409);
+  const row = (await other.post('/api/attendance/check-in').attach('file', image, {
+    filename: 'selfie.png',
+    contentType: 'image/png'
+  }).expect(201)).body;
+  assert.ok(row.checkIn);
+  assert.ok(row.inPhoto);
+  assert.equal(row.notes, 'Initial attendance placeholder');
+  assert.equal(await mongoose.model('Attendance').countDocuments({
+    employee: peer._id,
+    date: today()
+  }), 1);
+});
+test('Monthly attendance exports, per-record audit and individual notifications retain ownership', async () => {
+  await admin.get('/api/attendance/report/excel?month=' + today().slice(0, 7) + '&summary=1').expect(200).expect('Content-Type', /spreadsheetml/);
+  const notification = await mongoose.model('Notification').create({
+    user: employee._id,
+    title: 'Owned notification',
+    message: 'Private work alert'
+  });
+  await other.patch('/api/notifications/' + notification._id + '/read').expect(404);
+  await worker.patch('/api/notifications/' + notification._id + '/read').expect(200);
+  assert.equal((await mongoose.model('Notification').findById(notification._id)).read, true);
+  const task = await Record.findOne({
+    module: 'tasks',
+    assignedTo: employee._id
+  });
+  const detail = (await worker.get('/api/records/tasks/' + task._id).expect(200)).body;
+  assert.ok(detail.history.length > 0);
+  assert.ok(detail.history.every(event => event.ip === undefined));
+});
+test('Returned profile rows can be edited directly and incomplete legacy accounts stay untouched', async () => {
+  const user = await User.findOne({
+    email: 'handler.one@integration.test'
+  });
+  const profiles = (await admin.get('/api/employees/' + user._id + '/social-accounts').expect(200)).body;
+  assert.ok(profiles.every(profile => profile.assignedTo === undefined && profile.client === undefined));
+  await admin.patch('/api/employees/' + user._id).send({
+    socialAccounts: profiles
+  }).expect(200);
+  const incomplete = (await admin.post('/api/records/social-accounts').send({
+    title: 'Legacy account without profile link',
+    platform: 'Instagram',
+    assignedTo: user._id,
+    status: 'active'
+  }).expect(201)).body;
+  const projected = (await admin.get('/api/employees/' + user._id + '/social-accounts')).body.find(profile => profile._id === incomplete._id);
+  assert.equal(projected.username, '');
+  assert.equal(projected.url, '');
+  const version = (await User.findById(user._id)).tokenVersion;
+  await admin.patch('/api/employees/' + user._id).send({
+    name: user.name,
+    role: user.role,
+    phone: '1234567890'
+  }).expect(200);
+  assert.equal((await User.findById(user._id)).tokenVersion, version);
+  assert.equal((await Record.findById(incomplete._id)).archived, false);
+});
 
-test('Reference account seeding is repeatable and never resets existing credentials',async()=>{
-  const credentialsFile=path.join(tmp,'seed-credentials.json')
-  const before=await User.findOne({employeeCode:'EMP001'}).select('+password')
-  const first=await seed({credentialsFile})
-  assert.equal(first.created.length,6)
-  assert.equal(first.preserved.length,1)
-  const firstReport=JSON.parse(fs.readFileSync(credentialsFile,'utf8'))
-  assert.equal(firstReport.accounts.length,6)
-  assert.ok(firstReport.accounts.every(a=>a.password.length>=12))
-  assert.equal(new Set(firstReport.accounts.map(a=>a.password)).size,6)
-  const second=await seed({credentialsFile})
-  assert.equal(second.created.length,0)
-  assert.equal(second.preserved.length,7)
-  const after=await User.findOne({employeeCode:'EMP001'}).select('+password')
-  assert.equal(after.password,before.password)
-  for(const account of referenceAccounts.filter(a=>a.role!=='Super Admin'))assert.equal(await User.countDocuments({email:account.email}),1)
-})
 
-test('Production origin checks work behind the VPS reverse proxy',async()=>{
-  const original=config.production
-  config.production=true
-  try{
-    const sameSite=await request(app).post('/api/auth/login').set('Host','mis.example.com').set('X-Forwarded-Proto','https').set('Origin','https://mis.example.com').send({})
-    assert.equal(sameSite.status,400)
-    assert.equal(sameSite.headers['access-control-allow-origin'],'https://mis.example.com')
-    await request(app).post('/api/auth/login').set('Host','mis.example.com').set('X-Forwarded-Proto','https').set('Origin','https://untrusted.example').send({}).expect(403)
-  }finally{config.production=original}
-})
+test('Employee profile social fields are restricted to Media Person and Social Media Handler',async()=>{
+ const socialAccounts=[{platform:'Instagram',username:'new.handler',url:'https://instagram.com/new.handler'}];
+ const make=(name,email,role)=>({name,email,role,password:'RoleScopedPassword@Test123',socialAccounts});
+ await admin.post('/api/employees').send(make('Unsupported Social Manager','unsupported.social@integration.test','Social Media Manager')).expect(400);
+ await admin.post('/api/employees').send(make('Unsupported Employee','unsupported.employee@integration.test','Employee')).expect(400);
+ assert.equal(await User.exists({email:'unsupported.employee@integration.test'}),null);
+ const media=(await admin.post('/api/employees').send(make('Media Reporter Profile','media.profile@integration.test','Media Person')).expect(201)).body;
+ assert.equal(media.socialAccounts.length,1);
+ const accountId=media.socialAccounts[0]._id;
+ await admin.patch('/api/employees/'+media._id).send({role:'Employee'}).expect(200);
+ assert.equal((await Record.findById(accountId)).archived,false);
+ await admin.patch('/api/employees/'+media._id).send({socialAccounts}).expect(400);
+ await admin.post('/api/employees/bulk').send({employees:[make('Unsupported Batch','unsupported.batch@integration.test','Accountant')]}).expect(400);
+});
 
-test('Production CAPTCHA and session cookies support HTTP and stay Secure over HTTPS',async()=>{
-  const original=config.production
-  config.production=true
-  try{
-    const guest=request.agent(app),credentials={identifier:'EMP001',password:adminPassword}
-    let c=await challenge(guest)
-    assert.doesNotMatch(c.setCookie,/; Secure(?:;|$)/i)
-    const login=await guest.post('/api/auth/login').send({...credentials,captchaId:c.id,captchaAnswer:c.answer}).expect(200)
-    const httpSession=login.headers['set-cookie'].find(value=>value.startsWith('mis_session='))
-    assert.doesNotMatch(httpSession,/; Secure(?:;|$)/i)
-    assert.match(httpSession,/HttpOnly/)
-    assert.match(httpSession,/SameSite=Strict/)
-    await guest.get('/api/auth/me').expect(200)
-    c=await challenge(request(app),{'X-Forwarded-Proto':'https'})
-    assert.match(c.setCookie,/; Secure(?:;|$)/i)
-    const secureLogin=await request(app).post('/api/auth/login').set('X-Forwarded-Proto','https').set('Cookie',c.cookie).send({...credentials,captchaId:c.id,captchaAnswer:c.answer}).expect(200)
-    assert.match(secureLogin.headers['set-cookie'].find(value=>value.startsWith('mis_session=')),/; Secure(?:;|$)/i)
-  }finally{config.production=original}
-})
+
+test('Attendance selfies are private inline previews unless download is explicitly requested',async()=>{
+ const {saveFile}=await import('../src/utils/files.js');
+ const bytes=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),Buffer.alloc(24)]);
+ const image=saveFile({buffer:bytes,size:bytes.length,originalname:'selfie.png'},{photo:true});
+ const row=await mongoose.model('Attendance').create({employee:employee._id,date:'2026-02-02',inPhoto:image.file});
+ const viewed=await worker.get('/api/attendance/'+row._id+'/photo/in').expect(200).expect('Content-Type',/image\/png/);
+ assert.match(viewed.headers['content-disposition'],/^inline/);assert.match(viewed.headers['cache-control'],/private.*no-store/);
+ const downloaded=await admin.get('/api/attendance/'+row._id+'/photo/in?download=1').expect(200);
+ assert.match(downloaded.headers['content-disposition'],/^attachment/);
+ await other.get('/api/attendance/'+row._id+'/photo/in').expect(404);
+ await request(app).get('/api/attendance/'+row._id+'/photo/in').expect(401);
+});
+
+test('Only Super Admin with a correct password can delete attendance and both saved selfies',async()=>{
+ const {saveFile}=await import('../src/utils/files.js');
+ const bytes=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),Buffer.alloc(24)]);
+ const make=()=>saveFile({buffer:bytes,size:bytes.length,originalname:'selfie.png'},{photo:true}).file;
+ const inPhoto=make(),outPhoto=make();
+ const row=await mongoose.model('Attendance').create({employee:employee._id,date:'2026-02-03',inPhoto,outPhoto});
+ const endpoint='/api/attendance/'+row._id;
+ await worker.delete(endpoint).send({password:'WorkerPassword@Test123'}).expect(403);
+ await admin.delete(endpoint).send({password:'WrongPassword@Test123'}).expect(403);
+ await admin.delete(endpoint).send({}).expect(400);
+ assert.ok(await mongoose.model('Attendance').exists({_id:row._id}));assert.ok(fs.existsSync(path.join(tmp,inPhoto)));assert.ok(fs.existsSync(path.join(tmp,outPhoto)));
+ await admin.delete(endpoint).send({password:adminPassword}).expect(200);
+ assert.equal(await mongoose.model('Attendance').exists({_id:row._id}),null);
+ assert.equal(fs.existsSync(path.join(tmp,inPhoto)),false);assert.equal(fs.existsSync(path.join(tmp,outPhoto)),false);
+ await admin.get(endpoint+'/photo/in').expect(404);
+ const log=await mongoose.model('Audit').findOne({recordId:String(row._id),action:'Deleted attendance and saved selfies'}).lean();assert.ok(log);assert.ok(!JSON.stringify(log).includes(adminPassword));
+ await admin.delete(endpoint).send({password:adminPassword}).expect(404);
+});
+
+test('Failed photo cleanup keeps attendance locked and permits a safe deletion retry',async()=>{
+ const {saveFile,removePrivateFile}=await import('../src/utils/files.js');
+ const bytes=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),Buffer.alloc(24)]);
+ const photo=saveFile({buffer:bytes,size:bytes.length,originalname:'selfie.png'},{photo:true}).file;
+ const row=await mongoose.model('Attendance').create({employee:employee._id,date:'2026-02-04',inPhoto:photo});
+ const unlink=mock.method(fs.promises,'unlink',async()=>{throw Object.assign(new Error('File busy'),{code:'EACCES'});});
+ try{await admin.delete('/api/attendance/'+row._id).send({password:adminPassword}).expect(503);}finally{unlink.mock.restore();}
+ assert.equal((await mongoose.model('Attendance').findById(row._id)).deleting,true);
+ await worker.get('/api/attendance/'+row._id+'/photo/in').expect(410);
+ await admin.post('/api/attendance/manual').send({employee:employee._id,date:'2026-02-04',status:'present',hours:8,lateMinutes:0,notes:'Should not overwrite a deleting row'}).expect(409);
+ await admin.delete('/api/attendance/'+row._id).send({password:adminPassword}).expect(200);
+ assert.equal(fs.existsSync(path.join(tmp,photo)),false);
+ await assert.rejects(removePrivateFile('../outside.jpg'),/Invalid private file/);
+});
+
+
+test('Daily metrics select assigned accounts and derive profile identity without repeated fields',async()=>{
+ const create=async(name,email,handle)=>(await admin.post('/api/employees').send({name,email,role:'Social Media Handler',password:'DailyHandler@Test123',socialAccounts:[{platform:'Instagram',title:name+' Instagram',username:handle,url:'https://www.instagram.com/'+handle}]}).expect(201)).body;
+ const one=await create('Daily Handler One','daily.one@integration.test','daily.one'),two=await create('Daily Handler Two','daily.two@integration.test','daily.two');
+ const actor=request.agent(app);await signIn(actor,{identifier:one.employeeCode,password:'DailyHandler@Test123'});
+ const account=one.socialAccounts[0],otherAccount=two.socialAccounts[0];
+ const options=(await actor.get('/api/records/social-metrics/accounts').expect(200)).body;
+ assert.ok(options.some(option=>option._id===account._id));assert.ok(options.every(option=>option._id!==otherAccount._id));
+ const created=(await actor.post('/api/records/social-metrics').send({account:account._id,entryDate:'2026-12-01',posts:3,followers:1000,reach:50,title:'Forged name',username:'spoofed',url:'https://wrong.invalid'}).expect(201)).body;
+ assert.equal(created.title,account.title);assert.equal(created.data.platform,'Instagram');assert.equal(created.data.username,'daily.one');assert.equal(created.data.url,account.url);assert.equal(created.assignedTo,one._id);
+ await actor.post('/api/records/social-metrics').send({account:otherAccount._id,entryDate:'2026-12-01',posts:2}).expect(403);
+ await actor.post('/api/records/social-metrics').send({account:account._id,assignedTo:two._id,entryDate:'2026-12-01'}).expect(403);
+ await actor.post('/api/records/social-metrics').send({entryDate:'2026-12-01',posts:2}).expect(400);
+ await actor.post('/api/records/social-metrics').send({account:account._id,entryDate:'2026-12-02',posts:7,followers:1100,reach:70}).expect(201);
+ const summary=(await actor.get('/api/records/social-metrics/summary?from=2026-12-01&to=2026-12-02').expect(200)).body;
+ const instagram=summary.platforms.find(row=>row._id==='Instagram');assert.equal(instagram.posts,10);assert.equal(instagram.reach,120);assert.equal(instagram.followers,1100);assert.equal(summary.totals.followers,1100);
+});
+
+test('Archived metric accounts retain historical snapshots and cannot receive new data',async()=>{
+ const user=await User.findOne({email:'daily.one@integration.test'}),account=await Record.findOne({module:'social-accounts',assignedTo:user._id});
+ const actor=request.agent(app);await signIn(actor,{identifier:user.employeeCode,password:'DailyHandler@Test123'});
+ const metric=await Record.findOne({module:'social-metrics','data.account':String(account._id)});
+ await admin.delete('/api/records/social-accounts/'+account._id).expect(200);
+ assert.ok(!(await actor.get('/api/records/social-metrics/accounts')).body.some(option=>option._id===String(account._id)));
+ const edited=(await actor.patch('/api/records/social-metrics/'+metric._id).send({likes:25,description:'Updated daily figures'}).expect(200)).body;
+ assert.equal(edited.title,metric.title);assert.equal(edited.data.url,metric.data.url);assert.equal(edited.data.account,metric.data.account);
+ await actor.post('/api/records/social-metrics').send({account:String(account._id),entryDate:today()}).expect(400);
+});
+
+test('Account dropdown includes team-assigned Pages and more than one legacy page of accounts',async()=>{
+ const user=await User.findOne({email:'daily.one@integration.test'}),otherUser=await User.findOne({email:'daily.two@integration.test'});
+ const actor=request.agent(app);await signIn(actor,{identifier:user.employeeCode,password:'DailyHandler@Test123'});
+ const rows=Array.from({length:105},(_,index)=>({module:'social-accounts',code:'CHOICE-'+index,title:'Assigned account '+index,data:{platform:'X',status:'active',username:'choice_'+index},assignedTo:user._id,createdBy:otherUser._id}));
+ await Record.insertMany(rows);
+ const page=(await admin.post('/api/records/facebook-pages').send({title:'Team Page for daily data',assignedTo:String(otherUser._id),team:[String(user._id)],status:'active',url:'https://facebook.com/team.daily'}).expect(201)).body;
+ const options=(await actor.get('/api/records/social-metrics/accounts').expect(200)).body;
+ assert.ok(options.length>=106);assert.ok(options.some(option=>option.title==='Assigned account 104'));assert.ok(options.some(option=>option._id===page._id&&option.kind==='page'));
+ const saved=(await actor.post('/api/records/social-metrics').send({page:page._id,entryDate:today(),posts:2}).expect(201)).body;
+ assert.equal(saved.data.platform,'Facebook');assert.equal(saved.assignedTo,String(user._id));assert.equal(saved.data.url,'https://facebook.com/team.daily');
+});
+
+test('Daily data options work with metrics-only permissions while preserving assignment isolation',async()=>{
+ await mongoose.model('Role').create({name:'Metrics Reporter',read:['social-metrics'],write:['social-metrics'],manage:[]});
+ const user=(await admin.post('/api/employees').send({name:'Metrics Only Employee',email:'metrics.only@integration.test',role:'Metrics Reporter',password:'MetricsOnly@Test123'}).expect(201)).body;
+ const account=(await admin.post('/api/records/social-accounts').send({title:'Metrics only X account',platform:'X',username:'metrics_only',assignedTo:user._id,status:'active'}).expect(201)).body;
+ const actor=request.agent(app);await signIn(actor,{identifier:user.employeeCode,password:'MetricsOnly@Test123'});
+ await actor.get('/api/records/social-accounts').expect(403);
+ const options=(await actor.get('/api/records/social-metrics/accounts').expect(200)).body;
+ assert.equal(options.length,1);assert.equal(options[0].url,'https://x.com/metrics_only');
+ const saved=(await actor.post('/api/records/social-metrics').send({account:account._id,entryDate:today(),reach:18}).expect(201)).body;
+ assert.equal(saved.title,account.title);assert.equal(saved.data.url,'https://x.com/metrics_only');
+});
+
+
+test('New passwords require eight characters and every required character class',async()=>{
+ const {passwordIsStrong,PASSWORD_PATTERN}=await import('../../shared/password.js');
+ const html=new RegExp('^(?:'+PASSWORD_PATTERN+')$');
+ for(const value of ['abc123!a','ABC123!A','Abcdefg!','Abcd1234','Abc123!','Abcd123 ']){assert.equal(passwordIsStrong(value),false);assert.equal(html.test(value),false);}
+ for(const value of ['Abcd123!','Abc1234_']){assert.equal(passwordIsStrong(value),true);assert.equal(html.test(value),true);}
+ const created=(await admin.post('/api/employees').send({name:'Eight Character Password',email:'eight.password@integration.test',role:'Employee',password:'Abcd123!'}).expect(201)).body;
+ const actor=request.agent(app);await signIn(actor,{identifier:created.employeeCode,password:'Abcd123!'});
+ await admin.post('/api/employees/'+created._id+'/reset-password').send({password:'Abcd1234'}).expect(400);
+ await admin.post('/api/employees/'+created._id+'/reset-password').send({password:'Zyxw987!'}).expect(200);
+ await actor.get('/api/auth/me').expect(401);await signIn(actor,{identifier:created.employeeCode,password:'Zyxw987!'});
+ await actor.post('/api/auth/password').send({currentPassword:'Zyxw987!',newPassword:'Pqrs456 '}).expect(400);
+ await actor.post('/api/auth/password').send({currentPassword:'Zyxw987!',newPassword:'Pqrs456!'}).expect(200);
+ await actor.get('/api/auth/me').expect(200);
+ await admin.post('/api/employees/bulk').send({employees:[{name:'Weak Password Row',email:'weak.batch@integration.test',role:'Employee',password:'abcdefgh'}]}).expect(400);
+ assert.equal(await User.exists({email:'weak.batch@integration.test'}),null);
+});
+
+test('Super Admin can update employee login IDs and emails without breaking internal links',async()=>{
+ const person=(await admin.post('/api/employees').send({name:'Identity Update User',email:'identity.before@integration.test',role:'Employee',password:'Abcd123!'}).expect(201)).body;
+ const actor=request.agent(app);await signIn(actor,{identifier:person.employeeCode,password:'Abcd123!'});
+ const task=(await admin.post('/api/records/tasks').send({title:'Stable identity assignment',assignedTo:person._id,status:'pending',priority:'medium'}).expect(201)).body;
+ const changed=(await admin.patch('/api/employees/'+person._id).send({employeeCode:'emp900',email:'IDENTITY.AFTER@integration.test'}).expect(200)).body;
+ assert.equal(changed._id,person._id);assert.equal(changed.employeeCode,'EMP900');assert.equal(changed.email,'identity.after@integration.test');assert.equal(changed.employeeCodeHistory,undefined);
+ assert.equal((await actor.get('/api/auth/me').expect(200)).body.employeeCode,'EMP900');
+ assert.equal(String((await Record.findById(task._id)).assignedTo),person._id);
+ const old=await challenge(request.agent(app));await request(app).post('/api/auth/login').set('Cookie',old.cookie).send({identifier:person.employeeCode,password:'Abcd123!',captchaId:old.id,captchaAnswer:old.answer}).expect(401);
+ await signIn(actor,{identifier:'EMP900',password:'Abcd123!'});
+ await signIn(actor,{identifier:'identity.after@integration.test',password:'Abcd123!'});
+ await admin.patch('/api/employees/'+person._id).send({employeeCode:peer.employeeCode,name:'Should roll back'}).expect(409);
+ assert.equal((await User.findById(person._id)).name,person.name);
+ await admin.patch('/api/employees/'+person._id).send({email:'admin@integration.test'}).expect(409);
+ const next=(await admin.post('/api/employees').send({name:'Next After Manual ID',email:'next.manual.id@integration.test',role:'Employee',password:'Abcd123!'}).expect(201)).body;
+ assert.equal(next.employeeCode,'EMP901');
+ await admin.patch('/api/employees/'+next._id).send({employeeCode:person.employeeCode}).expect(409);
+ const hrPerson=await User.findOne({email:'hr.operator@integration.test'});const hr=request.agent(app);await signIn(hr,{identifier:hrPerson.employeeCode,password:'BatchPassword@Test123'});
+ await hr.patch('/api/employees/'+person._id).send({employeeCode:'EMP902'}).expect(403);
+ await hr.patch('/api/employees/'+person._id).send({email:'hr.changed@integration.test'}).expect(403);
+ await actor.patch('/api/auth/profile').send({name:person.name,phone:'',address:'',employeeCode:'EMP903'}).expect(400);
+});
+
+test('Super Admin can update their own employee ID and email from My Profile',async()=>{
+ const before=(await admin.get('/api/auth/me').expect(200)).body;
+ const changed=(await admin.patch('/api/auth/profile').send({name:before.name,phone:before.phone||'',address:before.address||'',employeeCode:'EMP950',email:'admin.updated@integration.test'}).expect(200)).body;
+ assert.equal(changed._id,before._id);assert.equal(changed.employeeCode,'EMP950');assert.equal(changed.email,'admin.updated@integration.test');assert.ok(changed.access);
+ await admin.get('/api/dashboard').expect(200);
+ await signIn(request.agent(app),{identifier:'EMP950',password:adminPassword});
+ const conflict=await admin.patch('/api/auth/profile').send({name:before.name,phone:'',address:'',employeeCode:'EMP900',email:'admin.conflict@integration.test'}).expect(409);
+ assert.match(conflict.body.message,/employee ID/);
+ assert.equal((await User.findById(before._id)).email,'admin.updated@integration.test');
+ await admin.patch('/api/auth/profile').send({name:before.name,phone:before.phone||'',address:before.address||'',employeeCode:before.employeeCode,email:before.email}).expect(200);
+ assert.equal((await admin.get('/api/auth/me').expect(200)).body.employeeCode,before.employeeCode);
+});

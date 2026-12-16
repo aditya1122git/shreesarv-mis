@@ -1,0 +1,123 @@
+import { socialProfileUrl } from '../../../shared/modules.js';
+import { Record, User } from '../models/index.js';
+import { canManage } from '../middleware/authorization.js';
+import { fail, validId, today } from './helpers.js';
+const activeUser = {
+  status: {
+    $nin: ['archived', 'terminated']
+  }
+};
+function assignmentQuery(employee) {
+  return {
+    $or: [{
+      assignedTo: employee
+    }, {
+      'data.team': String(employee)
+    }]
+  };
+}
+export async function assignedMetricAccounts(req) {
+  const manager = canManage(req.user, 'social-metrics');
+  const employee = manager && req.query.employee ? validId(String(req.query.employee)) : String(req.user._id);
+  const records = await Record.find({
+    module: {
+      $in: ['social-accounts', 'facebook-pages']
+    },
+    archived: false,
+    'data.status': {
+      $ne: 'inactive'
+    },
+    ...(!manager || req.query.employee ? assignmentQuery(employee) : {})
+  }).select('module title code data assignedTo').populate({
+    path: 'assignedTo',
+    select: 'name employeeCode role',
+    match: activeUser
+  }).sort({
+    title: 1
+  }).limit(5000).lean();
+  const teamIds = [...new Set(records.flatMap(record => record.data.team || []))];
+  const teamUsers = teamIds.length ? await User.find({
+    _id: {
+      $in: teamIds
+    },
+    ...activeUser
+  }).select('name employeeCode role').lean() : [];
+  return records.map(record => {
+    const primary = record.assignedTo || (record.data.team || []).map(id => teamUsers.find(user => String(user._id) === id)).find(Boolean);
+    if (!primary) return null;
+    const platform = record.module === 'facebook-pages' ? 'Facebook' : record.data.platform;
+    return {
+      _id: record._id,
+      kind: record.module === 'facebook-pages' ? 'page' : 'account',
+      title: record.title,
+      platform,
+      username: record.data.username || '',
+      url: socialProfileUrl(platform, record.data.username, record.data.url),
+      followers: record.data.followers || 0,
+      assignedTo: primary
+    };
+  }).filter(Boolean);
+}
+export async function prepareSocialMetric(req, input, existing) {
+  const source = {
+    ...input
+  };
+  const hasReference = Boolean(source.account || source.page);
+  if (!hasReference) {
+    if (!existing) throw fail(400, 'Choose an account assigned by your administrator.');
+    // Numeric edits keep historical snapshots even when the old account was archived.
+    for (const key of ['title', 'platform', 'username', 'url', 'assignedTo']) delete source[key];
+    return source;
+  }
+  const key = source.account ? 'account' : 'page',
+    module = key === 'account' ? 'social-accounts' : 'facebook-pages';
+  const reference = await Record.findOne({
+    _id: validId(source[key]),
+    module,
+    archived: false,
+    'data.status': {
+      $ne: 'inactive'
+    }
+  }).lean();
+  if (!reference) throw fail(400, 'The selected account is inactive or unavailable.');
+  const recipients = [...new Set([reference.assignedTo, ...(reference.data.team || [])].filter(Boolean).map(String))];
+  const manager = canManage(req.user, 'social-metrics');
+  if (!manager && !recipients.includes(String(req.user._id))) throw fail(403, 'This account is not assigned to you.');
+  if (!manager && source.assignedTo && String(source.assignedTo) !== String(req.user._id)) throw fail(403, 'You cannot assign daily data to another employee.');
+  const activeRecipients = await User.find({
+    _id: {
+      $in: recipients
+    },
+    ...activeUser
+  }).select('_id').lean();
+  const defaultOwner = recipients.find(id => activeRecipients.some(user => String(user._id) === id));
+  const owner = !manager ? String(req.user._id) : source.assignedTo ? validId(source.assignedTo) : defaultOwner;
+  if (!owner || !recipients.includes(String(owner)) || !(await User.exists({
+    _id: owner,
+    ...activeUser
+  }))) throw fail(400, 'The selected account needs an active assigned employee.');
+  const platform = key === 'page' ? 'Facebook' : reference.data.platform;
+  if (source.platform && source.platform !== platform) throw fail(400, 'Selected social account does not match this platform.');
+  // Retain compatibility for older clients which submitted an account and a Page together.
+  if (source.account && source.page) {
+    const page = await Record.findOne({
+      _id: validId(source.page),
+      module: 'facebook-pages',
+      archived: false,
+      'data.status': {
+        $ne: 'inactive'
+      },
+      ...(!manager ? assignmentQuery(req.user._id) : {})
+    }).lean();
+    if (!page || platform !== 'Facebook') throw fail(400, 'Selected Facebook Page is unavailable for this account.');
+  }
+  return {
+    ...source,
+    title: reference.title,
+    platform,
+    username: reference.data.username || undefined,
+    url: socialProfileUrl(platform, reference.data.username, reference.data.url) || undefined,
+    assignedTo: String(owner),
+    entryDate: source.entryDate || existing?.data.entryDate || today()
+  };
+}

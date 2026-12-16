@@ -24,6 +24,10 @@ export const Attendance = mongoose.model('Attendance', new Schema({
     type: Number,
     default: 0
   },
+  deleting: {
+    type: Boolean,
+    default: false
+  },
   inPhoto: String,
   outPhoto: String,
   location: {
@@ -31,7 +35,16 @@ export const Attendance = mongoose.model('Attendance', new Schema({
     longitude: Number,
     accuracy: Number
   },
-  device: String
+  device: String,
+  manual: {
+    type: Boolean,
+    default: false
+  },
+  notes: String,
+  correctedBy: {
+    type: oid,
+    ref: 'User'
+  }
 }, opts));
 Attendance.schema.index({
   employee: 1,

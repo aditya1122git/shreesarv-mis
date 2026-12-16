@@ -6,10 +6,11 @@ export const securityHeaders = helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      scriptSrc: ["'self'"],
+      scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
       styleSrc: ["'self'", "'unsafe-inline'"],
       imgSrc: ["'self'", 'data:', 'blob:'],
       fontSrc: ["'self'"],
+      mediaSrc: ["'self'", 'blob:'],
       connectSrc: ["'self'"],
       upgradeInsecureRequests: null
     }
@@ -51,5 +52,13 @@ export const apiLimit = rateLimit({
   limit: 300,
   message: {
     message: 'Too many requests. Please wait a minute.'
+  }
+});
+export const attendanceDeleteLimit = rateLimit({
+  ...options,
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  message: {
+    message: 'Too many attendance deletion attempts. Try again in 15 minutes.'
   }
 });

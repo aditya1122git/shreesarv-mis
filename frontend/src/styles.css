@@ -41,10 +41,6 @@ small{font-size:14px}
 .sidebar nav a.active>i{color:#324561}
 .sidebar nav a:hover{background:#f2f6fc}
 .nav-new{margin-left:auto;font-size:11px;color:#3a5070;background:#d4deed;padding:3px 5px;border-radius:3px;letter-spacing:.6px}
-.sidebar-bottom{padding:14px;border-top:1px solid var(--line)}
-.user-switch{background:none;border:0;display:flex;gap:10px;align-items:center;text-align:left;width:100%;padding:16px 3px 0;color:#2f405b;font-size:13px;font-weight:500}
-.user-switch small{display:block;font-size:12px;font-weight:400;color:#516f9c;margin-top:4px}
-.user-switch>i{margin-left:auto;color:#5373a2}
 .avatar{width:39px;height:39px;border-radius:50%;background:#e0eaf8;color:#384e6e;display:inline-flex;align-items:center;justify-content:center;font-size:15px;font-weight:600;flex-shrink:0;border:3px solid #fff;box-shadow:0 0 0 1px #dee8f8}
 .avatar-sm{width:31px;height:31px;font-size:12px;border-width:2px}
 .main-shell{margin-left:280px;min-height:100vh;display:flex;flex-direction:column}
@@ -56,7 +52,6 @@ small{font-size:14px}
 .global-search>i{font-size:14px}
 .global-search input{border:0;outline:0;width:100%;font-size:13px;background:none}
 .global-search input::placeholder{color:#5373a2}
-.global-search kbd{font-family:inherit;color:#5373a2;border:1px solid #e0eaf8;background:none;padding:2px 5px}
 .search-results{position:absolute;top:30px;left:0;right:0;background:#fff;box-shadow:0 8px 25px #153d321f;border:1px solid var(--line);border-radius:8px;z-index:30;padding:7px}
 .search-results button,.search-results>span{display:block;border:0;background:none;padding:10px;width:100%;text-align:left;font-size:14px;color:#2f405b}
 .search-results button:hover{background:#edf2fb}

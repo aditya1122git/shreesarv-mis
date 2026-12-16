@@ -24,6 +24,10 @@ export const User = mongoose.model('User', new Schema({
     type: String,
     required: true
   },
+  employeeCodeHistory: {
+    type: [String],
+    default: []
+  },
   department: String,
   designation: String,
   phone: String,

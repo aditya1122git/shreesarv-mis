@@ -49,12 +49,33 @@ export const Record = mongoose.model('Record', new Schema({
       default: false
     }
   }],
+  revisions: [{
+    notes: String,
+    status: {
+      type: String,
+      enum: ['submitted', 'revision_required', 'approved', 'delivered']
+    },
+    author: {
+      type: oid,
+      ref: 'User'
+    },
+    name: String,
+    at: {
+      type: Date,
+      default: Date.now
+    }
+  }],
   attachments: [{
     name: String,
     file: String,
     mime: String,
     size: Number,
     version: Number,
+    category: {
+      type: String,
+      enum: ['attachment', 'raw', 'edited', 'final'],
+      default: 'attachment'
+    },
     uploadedBy: {
       type: oid,
       ref: 'User'
@@ -67,6 +88,7 @@ export const Record = mongoose.model('Record', new Schema({
   payments: [{
     amount: Number,
     reference: String,
+    method: String,
     date: String,
     recordedBy: {
       type: oid,

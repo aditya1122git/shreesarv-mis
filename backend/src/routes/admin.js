@@ -1,10 +1,16 @@
 import { Router } from 'express';
 import { wrap } from '../utils/helpers.js';
-import { listRoles, updateRolePermissions, listAuditLogs, listNotifications, markNotificationsRead, checkDeadlineReminders, getDashboard } from '../controllers/adminController.js';
+import { markNotificationRead, listRoles, updateRolePermissions, listAuditLogs, listNotifications, markNotificationsRead, checkDeadlineReminders, getDashboard } from '../controllers/adminController.js';
+import { askOfficeAssistant, getWorkMonitoring, exportWorkMonitoring, getEmployeeWork } from '../controllers/workspaceController.js';
 const router = Router();
+router.post('/assistant', wrap(askOfficeAssistant));
+router.get('/work-monitoring', wrap(getWorkMonitoring));
+router.get('/work-monitoring/export/:format', wrap(exportWorkMonitoring));
+router.get('/work-monitoring/employees/:id', wrap(getEmployeeWork));
 router.get('/roles', wrap(listRoles));
 router.put('/roles/:name', wrap(updateRolePermissions));
 router.get('/audit', wrap(listAuditLogs));
+router.patch('/notifications/:id/read', wrap(markNotificationRead));
 router.get('/notifications', wrap(listNotifications));
 router.post('/notifications/read', wrap(markNotificationsRead));
 router.post('/notifications/deadlines', wrap(checkDeadlineReminders));

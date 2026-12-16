@@ -1,10 +1,11 @@
 import mongoose from 'mongoose';
+import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { Attendance, Leave, User, Notification } from '../models/index.js';
+import { Attendance, Leave, User, Notification, Audit } from '../models/index.js';
 import { fail, validId, audit, today } from '../utils/helpers.js';
-import { isHR } from '../middleware/authorization.js';
+import { isAdmin, isHR } from '../middleware/authorization.js';
 import { parse, date } from '../utils/validation.js';
-import { saveFile, sendFile } from '../utils/files.js';
+import { saveFile, sendPrivateImage, removePrivateFile } from '../utils/files.js';
 import { exportRows } from '../utils/reports.js';
 const personnel = req => isHR(req.user) ? {} : {
   employee: req.user._id
@@ -30,10 +31,12 @@ export const getTodayAttendance = async (req, res) => res.json(await Attendance.
   date: today()
 }));
 export const checkIn = async (req, res) => {
-  if (await Attendance.exists({
+  const existing = await Attendance.findOne({
     employee: req.user._id,
     date: today()
-  })) throw fail(409, 'You have already checked in today.');
+  });
+  if (existing?.deleting) throw fail(409, 'This attendance record is being deleted. Try again after deletion finishes.');
+  if (existing?.checkIn) throw fail(409, 'You have already checked in today.');
   const data = parse(z.object({
     latitude: z.coerce.number().min(-90).max(90).optional(),
     longitude: z.coerce.number().min(-180).max(180).optional(),
@@ -51,7 +54,7 @@ export const checkIn = async (req, res) => {
       hourCycle: 'h23'
     }).format(now).split(':').map(Number);
   const late = Math.max(0, parts[0] * 60 + parts[1] - (9 * 60 + 30));
-  const row = await Attendance.create({
+  const entry = {
     employee: req.user._id,
     date: today(),
     checkIn: now,
@@ -64,7 +67,22 @@ export const checkIn = async (req, res) => {
       accuracy: data.accuracy
     },
     device: data.device
-  });
+  };
+  const row = existing ? await Attendance.findOneAndUpdate({
+    _id: existing._id,
+    deleting: {
+      $ne: true
+    },
+    checkIn: null
+  }, {
+    $set: entry
+  }, {
+    returnDocument: 'after'
+  }) : await Attendance.create(entry);
+  if (!row) {
+    await removePrivateFile(file.file);
+    throw fail(409, 'Check-in could not be saved. The attendance record changed.');
+  }
   await audit(req, 'Checked in', 'attendance', row._id);
   res.status(201).json(row);
 };
@@ -72,6 +90,12 @@ export const checkOut = async (req, res) => {
   const existing = await Attendance.findOne({
     employee: req.user._id,
     date: today(),
+    checkIn: {
+      $ne: null
+    },
+    deleting: {
+      $ne: true
+    },
     checkOut: null
   });
   if (!existing) throw fail(409, 'Check in first, or you have already checked out.');
@@ -81,6 +105,9 @@ export const checkOut = async (req, res) => {
     now = new Date();
   const row = await Attendance.findOneAndUpdate({
     _id: existing._id,
+    deleting: {
+      $ne: true
+    },
     checkOut: null
   }, {
     $set: {
@@ -91,7 +118,10 @@ export const checkOut = async (req, res) => {
   }, {
     returnDocument: 'after'
   });
-  if (!row) throw fail(409, 'You have already checked out.');
+  if (!row) {
+    await removePrivateFile(file.file);
+    throw fail(409, 'Checkout could not be saved. The attendance record changed.');
+  }
   await audit(req, 'Checked out', 'attendance', row._id);
   res.json(row);
 };
@@ -101,12 +131,42 @@ export const downloadAttendancePhoto = async (req, res) => {
     ...personnel(req)
   });
   if (!row || !['in', 'out'].includes(req.params.kind)) throw fail(404, 'Photo not found.');
-  return sendFile(res, req.params.kind === 'in' ? row.inPhoto : row.outPhoto);
+  if (row.deleting) throw fail(410, 'This attendance photo is being deleted.');
+  return sendPrivateImage(res, req.params.kind === 'in' ? row.inPhoto : row.outPhoto, {
+    download: req.query.download === '1'
+  });
 };
 export const exportAttendanceReport = async (req, res) => {
   const rows = await Attendance.find(filters(req)).populate('employee', 'name employeeCode').sort({
     date: -1
   }).limit(10000);
+  if (req.query.summary === '1') {
+    const summary = Object.values(rows.reduce((employees, row) => {
+      const id = String(row.employee?._id);
+      if (!row.employee) return employees;
+      const item = employees[id] ||= {
+        Name: row.employee.name,
+        'Employee ID': row.employee.employeeCode,
+        Present: 0,
+        Late: 0,
+        'Half day': 0,
+        Absent: 0,
+        'On leave': 0,
+        Hours: 0
+      };
+      const column = {
+        present: 'Present',
+        late: 'Late',
+        half_day: 'Half day',
+        absent: 'Absent',
+        on_leave: 'On leave'
+      }[row.status];
+      if (column) item[column] += 1;
+      item.Hours = Math.round((item.Hours + (row.hours || 0)) * 100) / 100;
+      return employees;
+    }, {}));
+    return exportRows(res, req.params.format, 'Monthly attendance summary', summary);
+  }
   await exportRows(res, req.params.format, 'Attendance report', rows.map(r => ({
     'Employee ID': r.employee?.employeeCode,
     Name: r.employee?.name,
@@ -234,4 +294,103 @@ export const reviewLeave = async (req, res) => {
   });
   await audit(req, 'Reviewed leave', 'leaves', reviewed._id);
   res.json(reviewed);
+};
+export const saveManualAttendance = async (req, res) => {
+  if (!isHR(req.user)) throw fail(403, 'Only HR and Super Admin can enter manual attendance.');
+  const data = parse(z.object({
+    employee: z.string().regex(/^[a-f0-9]{24}$/i),
+    date,
+    status: z.enum(['present', 'late', 'half_day', 'absent', 'on_leave']),
+    hours: z.coerce.number().min(0).max(24),
+    lateMinutes: z.coerce.number().int().min(0).max(1440),
+    notes: z.string().trim().min(3).max(2000)
+  }).strict(), req.body);
+  if (data.date > today()) throw fail(400, 'Manual attendance cannot be entered for a future date.');
+  if (['absent', 'on_leave'].includes(data.status) && data.hours !== 0) throw fail(400, 'Absent or leave records must have zero work hours.');
+  if (!(await User.exists({
+    _id: data.employee,
+    status: {
+      $nin: ['archived', 'terminated']
+    }
+  }))) throw fail(400, 'Choose an active employee.');
+  const row = await Attendance.findOneAndUpdate({
+    employee: data.employee,
+    deleting: {
+      $ne: true
+    },
+    date: data.date
+  }, {
+    $set: {
+      ...data,
+      manual: true,
+      correctedBy: req.user._id
+    }
+  }, {
+    upsert: true,
+    returnDocument: 'after',
+    runValidators: true
+  });
+  await audit(req, 'Recorded manual attendance: ' + data.notes, 'attendance', row._id);
+  res.json(row);
+};
+export const deleteAttendance = async (req, res) => {
+  if (!isAdmin(req.user)) throw fail(403, 'Only Super Admin can delete attendance records.');
+  const data = parse(z.object({
+    password: z.string().min(1).max(128)
+  }).strict(), req.body);
+  const administrator = await User.findById(req.user._id).select('+password');
+  if (!administrator || !(await bcrypt.compare(data.password, administrator.password))) throw fail(403, 'Incorrect login password. Attendance was not deleted.');
+  const id = validId(req.params.id);
+  let record;
+  // Lock the record against new photos before filesystem cleanup. Retrying is safe.
+  await mongoose.connection.transaction(async session => {
+    record = await Attendance.findOneAndUpdate({
+      _id: id
+    }, {
+      $set: {
+        deleting: true
+      }
+    }, {
+      returnDocument: 'after',
+      session
+    });
+    if (!record) throw fail(404, 'Attendance record not found.');
+    await Audit.create([{
+      actor: req.user._id,
+      name: req.user.name,
+      action: 'Requested attendance deletion',
+      module: 'attendance',
+      recordId: id,
+      ip: req.ip
+    }], {
+      session
+    });
+  });
+  try {
+    await Promise.all([...new Set([record.inPhoto, record.outPhoto].filter(Boolean))].map(removePrivateFile));
+  } catch {
+    throw fail(503, 'Selfie cleanup could not finish. Retry this deletion to complete it.');
+  }
+  await mongoose.connection.transaction(async session => {
+    const deleted = await Attendance.deleteOne({
+      _id: id,
+      deleting: true
+    }, {
+      session
+    });
+    if (!deleted.deletedCount) throw fail(404, 'Attendance record was already deleted.');
+    await Audit.create([{
+      actor: req.user._id,
+      name: req.user.name,
+      action: 'Deleted attendance and saved selfies',
+      module: 'attendance',
+      recordId: id,
+      ip: req.ip
+    }], {
+      session
+    });
+  });
+  res.json({
+    message: 'Attendance record and its saved selfies were deleted.'
+  });
 };

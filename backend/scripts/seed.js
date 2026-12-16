@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { passwordIsStrong, PASSWORD_HELP } from '../../shared/password.js';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
@@ -134,7 +135,8 @@ export async function seed({
       };
       report.accounts.push(credential);
     }
-    credential.password = account.password || credential.password || crypto.randomBytes(18).toString('base64url');
+    credential.password = account.password || (passwordIsStrong(credential.password) ? credential.password : null) || crypto.randomBytes(15).toString('base64url') + 'Aa1!';
+    if (!passwordIsStrong(credential.password)) throw new Error(PASSWORD_HELP);
     credential.status = 'pending creation';
     saveReport();
     try {

@@ -1,8 +1,9 @@
 import { z } from 'zod';
+import { assignedMetricAccounts, prepareSocialMetric } from '../utils/socialMetrics.js';
 import { modules, recordPrefixes } from '../../../shared/modules.js';
-import { Record, User, Notification, nextCode } from '../models/index.js';
+import { Record, User, Audit, Notification, nextCode } from '../models/index.js';
 import { fail, validId, audit } from '../utils/helpers.js';
-import { canManage, scope } from '../middleware/authorization.js';
+import { isMonitor, canRead, canManage, scope } from '../middleware/authorization.js';
 import { parse, recordSchema } from '../utils/validation.js';
 import { saveFile, sendFile } from '../utils/files.js';
 import { exportRows } from '../utils/reports.js';
@@ -20,27 +21,42 @@ function clean(body) {
   return Object.fromEntries(Object.entries(body).filter(([, v]) => v !== '' && v !== null && v !== undefined));
 }
 async function validateLinks(req, data) {
-  for (const field of modules[req.module].fields.filter(f => f.type === 'relation')) {
-    const value = data[field.key];
-    if (!value) continue;
-    if (field.relation === 'employees') {
-      if (!(await User.exists({
-        _id: value,
-        status: {
-          $nin: ['archived', 'terminated']
-        }
-      }))) throw fail(400, 'Selected employee is unavailable.');
-    } else {
-      if (!(await Record.exists({
-        _id: value,
-        module: field.relation,
+  for (const field of modules[req.module].fields.filter(f => ['relation', 'multirelation'].includes(f.type))) {
+    const values = field.type === 'multirelation' ? data[field.key] || [] : [data[field.key]];
+    for (const value of values) {
+      if (!value) continue;
+      if (field.relation === 'employees') {
+        if (!(await User.exists({
+          _id: value,
+          status: {
+            $nin: ['archived', 'terminated']
+          }
+        }))) throw fail(400, 'Selected employee is unavailable.');
+      } else {
+        if (!(await Record.exists({
+          _id: value,
+          module: field.relation,
+          archived: false,
+          ...scope(req.user, field.relation)
+        }))) throw fail(400, `Selected ${field.label.toLowerCase()} is unavailable.`);
+      }
+    }
+  }
+  if (['social-posts', 'social-metrics'].includes(req.module)) {
+    if (data.page && data.platform !== 'Facebook') throw fail(400, 'Facebook Page metrics and posts must use the Facebook platform.');
+    if (data.account) {
+      const account = await Record.findOne({
+        _id: data.account,
+        module: 'social-accounts',
         archived: false,
-        ...scope(req.user, field.relation)
-      }))) throw fail(400, `Selected ${field.label.toLowerCase()} is unavailable.`);
+        ...scope(req.user, 'social-accounts')
+      });
+      if (!account || account.data.platform !== data.platform) throw fail(400, 'Selected social account does not match this platform.');
+      if (data.assignedTo && account.assignedTo && String(account.assignedTo) !== String(data.assignedTo)) throw fail(400, 'Choose an account assigned to the selected employee.');
     }
   }
 }
-function decorate(row) {
+function decorate(row, user) {
   const r = row.toObject ? row.toObject() : row;
   if (r.module === 'invoices') {
     r.paid = (r.payments || []).reduce((sum, p) => sum + p.amount, 0);
@@ -48,7 +64,16 @@ function decorate(row) {
     r.paymentStatus = r.balance === 0 && r.paid > 0 ? 'paid' : r.paid > 0 ? 'partial' : 'unpaid';
   }
   if (r.module === 'salaries') r.net = Math.max(0, (r.data.basic || 0) + (r.data.allowances || 0) - (r.data.deductions || 0));
-  if (r.module === 'performance') r.score = Math.round(((r.data.quality || 0) + (r.data.delivery || 0) + (r.data.teamwork || 0)) / 3);
+  if (r.module === 'performance') {
+    const scores = ['quality', 'delivery', 'teamwork', 'taskScore', 'attendanceScore', 'projectScore', 'videoScore', 'socialScore'].filter(key => typeof r.data[key] === 'number');
+    r.score = scores.length ? Math.round(scores.reduce((sum, key) => sum + r.data[key], 0) / scores.length) : 0;
+  }
+  if (user && isMonitor(user) && r.module === 'projects') {
+    r.data = {
+      ...r.data
+    };
+    delete r.data.budget;
+  }
   return r;
 }
 function query(req) {
@@ -57,12 +82,32 @@ function query(req) {
     archived: false,
     ...scope(req.user, req.module)
   };
+  for (const field of ['category', 'mediaType']) if (req.query[field]) filter['data.' + field] = String(req.query[field]).slice(0, 100);
+  if (req.query.recordId) filter._id = Record.schema.path('_id').cast(validId(String(req.query.recordId)));
+  if (req.query.platform) filter['data.platform'] = parse(z.enum(['Facebook', 'Instagram', 'X']), req.query.platform);
+  if (req.query.employee) filter.assignedTo = User.schema.path('_id').cast(validId(String(req.query.employee)));
+  if (req.query.account) filter['data.account'] = validId(String(req.query.account));
+  if (req.query.pageId) filter['data.page'] = validId(String(req.query.pageId));
+  if (req.query.priority) filter['data.priority'] = parse(z.enum(['low', 'medium', 'high', 'urgent']), req.query.priority);
   if (req.query.status) filter['data.status'] = String(req.query.status);
   if (req.query.month) filter['data.month'] = String(req.query.month);
-  if (req.query.search) filter.title = {
-    $regex: String(req.query.search).slice(0, 120).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
-    $options: 'i'
-  };
+  if (req.query.search) {
+    const pattern = {
+      $regex: String(req.query.search).slice(0, 120).replace(/[\\^$.*+?()[\]{}|]/g, char => '\\' + char),
+      $options: 'i'
+    };
+    filter.$and = [{
+      $or: [{
+        title: pattern
+      }, {
+        'data.username': pattern
+      }, {
+        'data.reporterName': pattern
+      }, {
+        'data.description': pattern
+      }]
+    }];
+  }
   if (req.query.from || req.query.to) {
     const dateKey = req.module === 'work-reports' ? 'data.reportDate' : req.module === 'social-posts' ? 'data.scheduledDate' : req.module === 'social-metrics' ? 'data.entryDate' : 'createdAt';
     filter[dateKey] = {};
@@ -81,12 +126,12 @@ export const exportRecords = async (req, res) => {
   const rows = await Record.find(query(req)).sort({
     createdAt: -1
   }).limit(10000).populate('assignedTo', 'name employeeCode');
-  const fields = modules[req.module].fields;
+  const fields = modules[req.module].fields.filter(field => !isMonitor(req.user) || field.key !== 'budget');
   const data = rows.map(row => {
-    const r = decorate(row);
+    const r = decorate(row, req.user);
     return {
       Code: r.code,
-      ...Object.fromEntries(fields.map(f => [f.label, f.key === 'assignedTo' ? row.assignedTo?.name || '' : r.data[f.key] ?? ''])),
+      ...Object.fromEntries(fields.map(f => [f.label, f.key === 'assignedTo' ? row.assignedTo?.name || '' : Array.isArray(r.data[f.key]) ? r.data[f.key].join(', ') : r.data[f.key] ?? ''])),
       ...(r.module === 'invoices' ? {
         Paid: r.paid,
         Balance: r.balance
@@ -105,9 +150,9 @@ export const listRecords = async (req, res) => {
   const filter = query(req);
   const [rows, total] = await Promise.all([Record.find(filter).sort({
     createdAt: -1
-  }).skip((page - 1) * limit).limit(limit).populate('assignedTo', 'name employeeCode').populate('createdBy', 'name employeeCode'), Record.countDocuments(filter)]);
+  }).skip((page - 1) * limit).limit(limit).populate('assignedTo', 'name employeeCode role').populate('createdBy', 'name employeeCode'), Record.countDocuments(filter)]);
   res.json({
-    rows: rows.map(decorate),
+    rows: rows.map(row => decorate(row, req.user)),
     total,
     page,
     pages: Math.ceil(total / limit)
@@ -116,10 +161,14 @@ export const listRecords = async (req, res) => {
 export const createRecord = async (req, res) => {
   const manager = canManage(req.user, req.module);
   if (['tasks', 'projects', 'video-projects', 'performance'].includes(req.module) && !manager) throw fail(403, 'Only a manager can create assignments or reviews.');
-  const data = parse(recordSchema(req.module), clean(req.body));
-  await validateLinks(req, data);
+  const input = req.module === 'social-metrics' ? await prepareSocialMetric(req, clean(req.body)) : req.body;
+  const data = parse(recordSchema(req.module), clean(input));
+  if (!manager && (data.team?.length || data.escalatedTo || data.editorialNotes)) throw fail(403, 'Only managers can assign teams, escalate tickets or add editorial decisions.');
+  if (req.module === 'invoices' && (data.subtotal || data.tax)) data.amount = (data.subtotal || 0) + (data.tax || 0);
+  if (req.module !== 'social-metrics') await validateLinks(req, data);
   if (!manager && data.assignedTo && data.assignedTo !== String(req.user._id)) throw fail(403, 'You cannot assign work to another employee.');
   if (!manager && ['media-reports', 'social-posts'].includes(req.module) && ['approved', 'published'].includes(data.status)) throw fail(403, 'Submit your work for manager review.');
+  if (req.module === 'tickets' && data.escalatedTo) data.status = 'escalated';
   if (req.module === 'work-reports' && !data.reportDate) data.reportDate = new Date().toLocaleDateString('en-CA', {
     timeZone: 'Asia/Kolkata'
   });
@@ -132,12 +181,13 @@ export const createRecord = async (req, res) => {
     assignedTo,
     createdBy: req.user._id
   });
-  if (assignedTo && String(assignedTo) !== String(req.user._id)) await Notification.create({
-    user: assignedTo,
+  const recipients = [...new Set([assignedTo, ...(data.team || []), data.escalatedTo].filter(Boolean).map(String))].filter(id => id !== String(req.user._id));
+  if (recipients.length) await Notification.insertMany(recipients.map(user => ({
+    user,
     title: `New ${modules[req.module].singular.toLowerCase()} assigned`,
     message: row.title,
     link: `/modules/${req.module}`
-  });
+  })));
   if (req.module === 'announcements') {
     const users = await User.find({
       status: {
@@ -152,7 +202,7 @@ export const createRecord = async (req, res) => {
     })));
   }
   await audit(req, 'Created record', req.module, row._id);
-  res.status(201).json(decorate(row));
+  res.status(201).json(decorate(row, req.user));
 };
 export const getRecord = async (req, res) => {
   const row = await find(req);
@@ -163,29 +213,89 @@ export const getRecord = async (req, res) => {
     path: 'createdBy',
     select: 'name employeeCode'
   }]);
-  res.json(decorate(row));
+  const linkedModules = req.module === 'facebook-pages' ? ['social-posts', 'social-metrics'] : req.module === 'clients' ? ['projects', 'contracts', 'communications', 'invoices'] : req.module === 'projects' ? ['tasks', 'video-projects'] : [];
+  const foreignKey = req.module === 'facebook-pages' ? 'page' : req.module === 'clients' ? 'client' : 'project';
+  const related = await Promise.all(linkedModules.filter(key => canRead(req.user, key)).map(async key => ({
+    module: key,
+    rows: await Record.find({
+      module: key,
+      archived: false,
+      ['data.' + foreignKey]: String(row._id),
+      ...scope(req.user, key)
+    }).select('title code data assignedTo').sort({
+      createdAt: -1
+    }).limit(100)
+  })));
+  const links = {};
+  for (const field of modules[req.module].fields.filter(field => ['relation', 'multirelation'].includes(field.type))) {
+    const value = row.data[field.key];
+    if (!value) continue;
+    if (field.relation === 'employees') links[field.key] = await User.find({
+      _id: {
+        $in: Array.isArray(value) ? value : [value]
+      }
+    }).select('name employeeCode').lean();else if (canRead(req.user, field.relation)) links[field.key] = await Record.find({
+      _id: value,
+      module: field.relation,
+      archived: false,
+      ...scope(req.user, field.relation)
+    }).select('title code').lean();
+  }
+  const history = await Audit.find({
+    recordId: String(row._id),
+    module: req.module
+  }).select('name action createdAt').sort({
+    createdAt: -1
+  }).limit(100).lean();
+  res.json({
+    ...decorate(row, req.user),
+    related,
+    links,
+    history
+  });
 };
 export const updateRecord = async (req, res) => {
   const row = await find(req),
     manager = canManage(req.user, req.module);
   if (req.module === 'invoices' && row.payments.length || req.module === 'salaries' && row.paidAt) throw fail(409, 'Paid financial records cannot be edited. Add an adjustment record instead.');
+  const previousRecipients = new Set([row.assignedTo, ...(row.data.team || []), row.data.escalatedTo].filter(Boolean).map(String));
   let data = parse(recordSchema(req.module).partial(), clean(req.body));
   if (!manager) {
-    const limited = ['tasks', 'video-projects'].includes(req.module) ? ['status', 'progress', 'deliveryUrl'] : modules[req.module].fields.map(f => f.key).filter(k => !['assignedTo', 'client', 'project', 'account', 'page'].includes(k));
+    const limited = req.module === 'social-metrics' ? modules[req.module].fields.map(field => field.key).filter(key => key !== 'assignedTo') : ['tasks', 'video-projects'].includes(req.module) ? ['status', 'progress', 'deliveryUrl', 'deliveryStatus'] : modules[req.module].fields.map(f => f.key).filter(k => !['assignedTo', 'client', 'project', 'account', 'page', 'team', 'escalatedTo', 'editorialNotes'].includes(k));
     if (Object.keys(data).some(k => !limited.includes(k))) throw fail(403, 'Only a manager can change assignments or project details.');
+    if (req.module === 'video-projects' && (['approved', 'delivered'].includes(data.status) || data.deliveryStatus === 'delivered')) throw fail(403, 'Only a manager can approve or deliver a video.');
     if (['media-reports', 'social-posts'].includes(req.module) && ['approved', 'published'].includes(data.status)) throw fail(403, 'Only a manager can approve or publish work.');
   }
-  await validateLinks(req, data);
+  if (req.module === 'social-metrics') data = clean(await prepareSocialMetric(req, data, row));else await validateLinks(req, {
+    ...row.data,
+    ...data
+  });
+  if (req.module === 'invoices' && ('subtotal' in data || 'tax' in data) && (data.subtotal || data.tax || row.data.subtotal || row.data.tax)) data.amount = (data.subtotal ?? row.data.subtotal ?? 0) + (data.tax ?? row.data.tax ?? 0);
+  if (req.module === 'tickets' && data.escalatedTo) data.status = 'escalated';
   if (['completed', 'delivered'].includes(data.status)) data.progress = 100;
   row.data = {
     ...row.data,
     ...data
   };
+  if (req.module === 'social-metrics') {
+    if (data.account && !data.page) delete row.data.page;
+    if (data.page && !data.account) delete row.data.account;
+    if (data.account || data.page) {
+      for (const key of ['username', 'url']) if (!data[key]) delete row.data[key];
+    }
+  }
   if (data.title) row.title = data.title;
   if (data.assignedTo) row.assignedTo = data.assignedTo;
   await row.save();
+  const newRecipients = [...new Set([row.assignedTo, ...(row.data.team || []), row.data.escalatedTo].filter(Boolean).map(String))].filter(user => user !== String(req.user._id) && !previousRecipients.has(user));
+  if (newRecipients.length) await Notification.insertMany(newRecipients.map(user => ({
+    user,
+    title: 'Updated assignment',
+    message: row.title,
+    link: '/modules/' + req.module
+  })));
   await audit(req, 'Updated record', req.module, row._id);
-  res.json(decorate(row));
+  res.json(decorate(row, req.user));
 };
 export const archiveRecord = async (req, res) => {
   if (!canManage(req.user, req.module)) throw fail(403, 'Only a manager can archive records.');
@@ -260,8 +370,10 @@ export const updateMilestone = async (req, res) => {
   });
 };
 export const uploadAttachment = async (req, res) => {
-  const row = await find(req),
-    file = saveFile(req.file);
+  const row = await find(req);
+  const category = parse(z.enum(['attachment', 'raw', 'edited', 'final']), req.body.category || 'attachment');
+  if (category !== 'attachment' && req.module !== 'video-projects') throw fail(400, 'Video file categories apply only to video projects.');
+  const file = saveFile(req.file);
   const version = Number(await nextCode('file:' + String(row._id), ''));
   await Record.updateOne({
     _id: row._id
@@ -269,6 +381,7 @@ export const uploadAttachment = async (req, res) => {
     $push: {
       attachments: {
         ...file,
+        category,
         version,
         uploadedBy: req.user._id,
         at: new Date()
@@ -291,6 +404,7 @@ export const recordPayment = async (req, res) => {
   const data = parse(z.object({
     amount: z.number().positive().max(1e12),
     reference: z.string().trim().min(1).max(200),
+    method: z.enum(['bank_transfer', 'cash', 'upi', 'card', 'cheque', 'other']).optional(),
     date: z.iso.date()
   }), req.body);
   // One atomic conditional write prevents simultaneous payments exceeding the invoice.
@@ -323,7 +437,7 @@ export const recordPayment = async (req, res) => {
   });
   if (!row) throw fail(409, 'Payment exceeds the outstanding balance, or the invoice is unavailable.');
   await audit(req, 'Recorded payment', 'invoices', row._id);
-  res.json(decorate(row));
+  res.json(decorate(row, req.user));
 };
 export const disburseSalary = async (req, res) => {
   if (req.module !== 'salaries' || !canManage(req.user, 'salaries')) throw fail(403, 'Payroll access required.');
@@ -342,5 +456,196 @@ export const disburseSalary = async (req, res) => {
   });
   if (!row) throw fail(409, 'Salary already disbursed or unavailable.');
   await audit(req, 'Disbursed salary', 'salaries', row._id);
-  res.json(decorate(row));
+  res.json(decorate(row, req.user));
+};
+export const getRecordSummary = async (req, res) => {
+  const filter = query(req);
+  const total = await Record.countDocuments(filter);
+  const statuses = await Record.aggregate([{
+    $match: filter
+  }, {
+    $group: {
+      _id: {
+        $ifNull: ['$data.status', 'unclassified']
+      },
+      count: {
+        $sum: 1
+      }
+    }
+  }]);
+  const platforms = await Record.aggregate([{
+    $match: filter
+  }, {
+    $group: {
+      _id: {
+        $ifNull: ['$data.platform', 'All']
+      },
+      count: {
+        $sum: 1
+      },
+      posts: {
+        $sum: {
+          $ifNull: ['$data.posts', 0]
+        }
+      },
+      reach: {
+        $sum: {
+          $ifNull: ['$data.reach', 0]
+        }
+      },
+      impressions: {
+        $sum: {
+          $ifNull: ['$data.impressions', 0]
+        }
+      },
+      likes: {
+        $sum: {
+          $ifNull: ['$data.likes', 0]
+        }
+      },
+      comments: {
+        $sum: {
+          $ifNull: ['$data.comments', 0]
+        }
+      },
+      shares: {
+        $sum: {
+          $ifNull: ['$data.shares', 0]
+        }
+      },
+      views: {
+        $sum: {
+          $ifNull: ['$data.views', 0]
+        }
+      },
+      engagements: {
+        $sum: {
+          $ifNull: ['$data.engagements', 0]
+        }
+      },
+      progress: {
+        $avg: '$data.progress'
+      }
+    }
+  }]);
+  const numeric = platforms.reduce((totals, row) => {
+    for (const key of ['posts', 'reach', 'impressions', 'likes', 'comments', 'shares', 'views', 'engagements']) totals[key] = (totals[key] || 0) + row[key];
+    return totals;
+  }, {});
+  const snapshots = req.module === 'social-metrics' ? await Record.aggregate([{
+    $match: filter
+  }, {
+    $sort: {
+      'data.entryDate': -1,
+      createdAt: -1
+    }
+  }, {
+    $group: {
+      _id: {
+        platform: '$data.platform',
+        account: {
+          $ifNull: ['$data.account', {
+            $ifNull: ['$data.page', {
+              $ifNull: ['$data.url', '$title']
+            }]
+          }]
+        }
+      },
+      followers: {
+        $first: {
+          $ifNull: ['$data.followers', 0]
+        }
+      }
+    }
+  }, {
+    $group: {
+      _id: '$_id.platform',
+      followers: {
+        $sum: '$followers'
+      }
+    }
+  }]) : await Record.aggregate([{
+    $match: filter
+  }, {
+    $group: {
+      _id: '$data.platform',
+      followers: {
+        $sum: {
+          $ifNull: ['$data.followers', 0]
+        }
+      }
+    }
+  }]);
+  for (const row of platforms) row.followers = snapshots.find(snapshot => (snapshot._id || 'All') === row._id)?.followers || 0;
+  const daily = req.module === 'social-metrics' ? await Record.aggregate([{
+    $match: filter
+  }, {
+    $group: {
+      _id: {
+        date: '$data.entryDate',
+        platform: '$data.platform'
+      },
+      reach: {
+        $sum: {
+          $ifNull: ['$data.reach', 0]
+        }
+      }
+    }
+  }, {
+    $sort: {
+      '_id.date': -1
+    }
+  }, {
+    $limit: 270
+  }]) : [];
+  res.json({
+    total,
+    statuses,
+    platforms,
+    daily,
+    totals: {
+      ...numeric,
+      followers: snapshots.reduce((sum, row) => sum + row.followers, 0)
+    }
+  });
+};
+export const addVideoRevision = async (req, res) => {
+  if (req.module !== 'video-projects') throw fail(400, 'Revisions apply only to video projects.');
+  const row = await find(req),
+    manager = canManage(req.user, req.module);
+  const data = parse(z.object({
+    notes: z.string().trim().min(3).max(5000),
+    status: z.enum(['submitted', 'revision_required', 'approved', 'delivered'])
+  }).strict(), req.body);
+  if (!manager && data.status !== 'submitted') throw fail(403, 'Only a manager can decide revisions or approve delivery.');
+  const changes = {};
+  if (data.status === 'revision_required') changes['data.status'] = 'revision_required';
+  if (data.status === 'approved') changes['data.status'] = 'approved';
+  if (data.status === 'delivered') {
+    changes['data.status'] = 'delivered';
+    changes['data.deliveryStatus'] = 'delivered';
+    changes['data.progress'] = 100;
+  }
+  if (data.status === 'submitted') changes['data.deliveryStatus'] = 'ready_for_review';
+  await Record.updateOne({
+    _id: row._id
+  }, {
+    $push: {
+      revisions: {
+        ...data,
+        author: req.user._id,
+        name: req.user.name,
+        at: new Date()
+      }
+    },
+    $set: changes
+  });
+  await audit(req, 'Logged video revision: ' + data.status, req.module, row._id);
+  res.status(201).json({
+    message: 'Revision recorded.'
+  });
+};
+export const getMetricAccountOptions = async (req, res) => {
+  if (req.module !== 'social-metrics') throw fail(404, 'Account choices are available for daily social data.');
+  res.json(await assignedMetricAccounts(req));
 };

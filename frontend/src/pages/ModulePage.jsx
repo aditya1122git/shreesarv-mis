@@ -1,15 +1,21 @@
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import ModuleInsights from '../components/ModuleInsights.jsx';
+import { useParams, useSearchParams, Link } from 'react-router-dom';
 import { modules } from '../../../shared/modules.js';
 import { api, download, money, label, day, today } from '../api.js';
 import { useApp } from '../context.jsx';
 import { PageHead, Icon, Badge, Avatar, Modal, Confirm, Loading, ErrorBox, Empty } from '../components/UI.jsx';
 import RecordForm from '../components/RecordForm.jsx';
+import Detail from '../components/RecordDetail.jsx';
+import DailySocialData from './DailySocialData.jsx';
+import SocialAccounts from './SocialAccounts.jsx';
 import ContentCalendar from '../components/ContentCalendar.jsx';
 export default function ModulePage() {
   const {
     module
   } = useParams();
+  if (module === 'social-metrics') return <DailySocialData />;
+  if (module === 'social-accounts') return <SocialAccounts />;
   return <ModuleContent key={module} module={module} />;
 }
 function ModuleContent({
@@ -32,7 +38,14 @@ function ModuleContent({
     [archive, setArchive] = useState(null),
     [exporting, setExporting] = useState(false),
     [refresh, setRefresh] = useState(0),
-    [period, setPeriod] = useState('all');
+    [period, setPeriod] = useState('all'),
+    [platform, setPlatform] = useState(''),
+    [from, setFrom] = useState(''),
+    [to, setTo] = useState(''),
+    [priority, setPriority] = useState(''),
+    [facets, setFacets] = useState({}),
+    [employees, setEmployees] = useState([]);
+  const [urlParams] = useSearchParams();
   const allowed = m && canRead(module),
     manager = canManage(module),
     write = canWrite(module),
@@ -49,7 +62,16 @@ function ModuleContent({
     page: String(page),
     search,
     status,
-    ...range
+    platform,
+    priority,
+    ...facets,
+    ...range,
+    ...(from ? {
+      from
+    } : {}),
+    ...(to ? {
+      to
+    } : {})
   }).toString();
   useEffect(() => {
     if (!allowed) return;
@@ -67,6 +89,9 @@ function ModuleContent({
       clearTimeout(timer);
     };
   }, [module, query, refresh, allowed]);
+  useEffect(() => {
+    if (allowed && m.fields.some(field => field.key === 'assignedTo')) api('/employees/options').then(setEmployees).catch(setError);
+  }, [module, allowed]);
   const reload = () => setRefresh(r => r + 1);
   const open = async row => {
     try {
@@ -75,6 +100,12 @@ function ModuleContent({
       setError(e);
     }
   };
+  useEffect(() => {
+    const id = urlParams.get('record');
+    if (allowed && id) open({
+      _id: id
+    });
+  }, [urlParams, allowed]);
   const saved = () => {
     reload();
     notify('Record saved successfully.');
@@ -85,7 +116,16 @@ function ModuleContent({
       await download(`/records/${module}/export/${format}?${new URLSearchParams({
         search,
         status,
-        ...range
+        platform,
+        priority,
+        ...facets,
+        ...range,
+        ...(from ? {
+          from
+        } : {}),
+        ...(to ? {
+          to
+        } : {})
       })}`, `${module}.${format === 'pdf' ? 'pdf' : 'xlsx'}`);
     } catch (e) {
       setError(e);
@@ -96,10 +136,34 @@ function ModuleContent({
   if (!allowed) return <Empty title="Access restricted" text="This module is outside your role’s permissions." />;
   const statusField = m.fields.find(f => f.key === 'status'),
     columns = m.fields.filter(f => !['title', 'description', 'assignedTo', 'content', 'blockers', 'nextPlan', 'resolution'].includes(f.key) && !['textarea', 'url', 'relation'].includes(f.type)).slice(0, 4);
-  return <><PageHead eyebrow={m.group.toUpperCase()} title={m.label} description={`A shared place for your ${m.label.toLowerCase()}, with every detail in view.`}><button className="btn btn-white" disabled={exporting} onClick={() => exp('pdf')}><Icon name="file-pdf" /> PDF</button><button className="btn btn-white" disabled={exporting} onClick={() => exp('excel')}><Icon name="download" /> Excel</button>{create && <button className="btn btn-primary" onClick={() => setForm({})}><Icon name="plus" /> New {m.singular.toLowerCase()}</button>}</PageHead><div className="module-summary"><div><span className="summary-icon"><Icon name={m.icon} /></span><div><strong>{data?.total ?? '—'}</strong><span>{search || status ? 'Matching records' : 'Total records'}</span></div></div><div><Icon name={manager ? 'shield-halved' : write ? 'pen-to-square' : 'eye'} /><span>{manager ? 'Manage this workspace' : write ? 'Your assigned workspace' : 'Read-only workspace'}</span></div></div>{module === 'social-posts' && <ContentCalendar onSelect={open} refresh={refresh} />}<section className="panel"><div className="list-toolbar"><div className="list-search"><Icon name="magnifying-glass" /><input aria-label={`Search ${m.label}`} value={search} placeholder={`Search ${m.label.toLowerCase()}…`} onChange={e => {
+  return <><PageHead eyebrow={m.group.toUpperCase()} title={m.label} description={`A shared place for your ${m.label.toLowerCase()}, with every detail in view.`}><button className="btn btn-white" disabled={exporting} onClick={() => exp('pdf')}><Icon name="file-pdf" /> PDF</button><button className="btn btn-white" disabled={exporting} onClick={() => exp('excel')}><Icon name="download" /> Excel</button>{create && <button className="btn btn-primary" onClick={() => setForm({})}><Icon name="plus" /> New {m.singular.toLowerCase()}</button>}</PageHead><div className="module-summary"><div><span className="summary-icon"><Icon name={m.icon} /></span><div><strong>{data?.total ?? '—'}</strong><span>{search || status ? 'Matching records' : 'Total records'}</span></div></div><div><Icon name={manager ? 'shield-halved' : write ? 'pen-to-square' : 'eye'} /><span>{manager ? 'Manage this workspace' : write ? 'Your assigned workspace' : 'Read-only workspace'}</span></div></div>{['social-accounts', 'social-metrics', 'social-posts', 'facebook-pages', 'video-projects', 'media-reports'].includes(module) && <ModuleInsights module={module} query={query} refresh={refresh} />} {module === 'social-posts' && <ContentCalendar onSelect={open} refresh={refresh} />}<section className="panel"><div className="list-toolbar"><div className="list-search"><Icon name="magnifying-glass" /><input aria-label={`Search ${m.label}`} value={search} placeholder={`Search ${m.label.toLowerCase()}…`} onChange={e => {
             setSearch(e.target.value);
             setPage(1);
-          }} /></div><div className="d-flex gap-2">{['work-reports', 'social-metrics'].includes(module) && <select className="form-select filter-select" aria-label="Report period" value={period} onChange={e => {
+          }} /></div><div className="d-flex flex-wrap gap-2">{employees.length > 0 && <select className="form-select filter-select" aria-label="Filter employee / handler" value={facets.employee || ''} onChange={event => {
+            setFacets({
+              ...facets,
+              employee: event.target.value
+            });
+            setPage(1);
+          }}><option value="">All employees</option>{employees.map(employee => <option key={employee._id} value={employee._id}>{employee.employeeCode} - {employee.name}</option>)}</select>}{m.fields.filter(field => ['category', 'mediaType'].includes(field.key) && field.type === 'select').map(field => <select className="form-select filter-select" key={field.key} aria-label={'Filter ' + field.label} value={facets[field.key] || ''} onChange={event => {
+            setFacets({
+              ...facets,
+              [field.key]: event.target.value
+            });
+            setPage(1);
+          }}><option value="">All {field.label.toLowerCase()}</option>{field.options.map(value => <option key={value} value={value}>{label(value)}</option>)}</select>)}{m.fields.some(field => field.key === 'platform') && <select className="form-select filter-select" aria-label="Filter platform" value={platform} onChange={event => {
+            setPlatform(event.target.value);
+            setPage(1);
+          }}><option value="">All platforms</option>{['Facebook', 'Instagram', 'X'].map(value => <option key={value}>{value}</option>)}</select>}{m.fields.some(field => field.key === 'priority') && <select className="form-select filter-select" aria-label="Filter priority" value={priority} onChange={event => {
+            setPriority(event.target.value);
+            setPage(1);
+          }}><option value="">All priorities</option>{['low', 'medium', 'high', 'urgent'].map(value => <option key={value}>{value}</option>)}</select>}{['work-reports', 'social-metrics', 'social-posts'].includes(module) && <><input className="form-control filter-select" type="date" aria-label="From date" value={from} onChange={event => {
+              setFrom(event.target.value);
+              setPage(1);
+            }} /><input className="form-control filter-select" type="date" aria-label="To date" min={from || undefined} value={to} onChange={event => {
+              setTo(event.target.value);
+              setPage(1);
+            }} /></>}{['work-reports', 'social-metrics'].includes(module) && <select className="form-select filter-select" aria-label="Report period" value={period} onChange={e => {
             setPeriod(e.target.value);
             setPage(1);
           }}><option value="all">All reports</option><option value="daily">Today</option><option value="weekly">This week (7 days)</option><option value="monthly">This month</option></select>}{statusField && <select className="form-select filter-select" aria-label="Filter by status" value={status} onChange={e => {
@@ -117,115 +181,4 @@ function ModuleContent({
       reload();
       open(selected);
     }} />}</>;
-}
-function Detail({
-  record,
-  module,
-  onClose,
-  onChanged
-}) {
-  const m = modules[module],
-    {
-      canWrite,
-      canManage,
-      notify
-    } = useApp(),
-    [text, setText] = useState(''),
-    [error, setError] = useState(null),
-    [busy, setBusy] = useState(false),
-    [pay, setPay] = useState(false),
-    [amount, setAmount] = useState(''),
-    [reference, setReference] = useState(''),
-    [payDate, setPayDate] = useState(today());
-  const write = canWrite(module),
-    manager = canManage(module);
-  async function action(fn, message) {
-    setBusy(true);
-    setError(null);
-    try {
-      await fn();
-      notify(message);
-      onChanged();
-    } catch (e) {
-      setError(e);
-    } finally {
-      setBusy(false);
-    }
-  }
-  return <Modal title={record.title} onClose={onClose} wide><div className="detail-meta"><span>{record.code}</span><span>Created {day(record.createdAt)}</span>{record.data.status && <Badge value={record.data.status} />}</div>{error && <ErrorBox error={error} />}<div className="detail-grid">{m.fields.filter(f => record.data[f.key] !== undefined && record.data[f.key] !== '').map(f => <div className={f.type === 'textarea' ? 'detail-full' : ''} key={f.key}><small>{f.label}</small><div>{f.key === 'assignedTo' ? record.assignedTo?.name || 'Unassigned' : f.type === 'date' ? day(record.data[f.key]) : f.type === 'url' ? <a href={record.data[f.key]} target="_blank" rel="noreferrer">Open link <Icon name="arrow-up-right-from-square" /></a> : f.type === 'relation' ? <span className="text-muted">Linked record · {String(record.data[f.key]).slice(-8)}</span> : String(record.data[f.key])}</div></div>)}</div>{module === 'projects' && <Milestones record={record} manager={manager} onChanged={onChanged} />} {module === 'invoices' && <section className="detail-section"><h3>Payments</h3><div className="finance-breakdown"><span>Total <strong>{money(record.data.amount)}</strong></span><span>Collected <strong>{money(record.paid)}</strong></span><span>Outstanding <strong>{money(record.balance)}</strong></span></div>{record.payments.map(p => <div className="payment-item" key={p._id}><span>{day(p.date)} · {p.reference}</span><strong>{money(p.amount)}</strong></div>)}{manager && record.balance > 0 && record.data.status !== 'cancelled' && <button className="btn btn-white mt-3" onClick={() => setPay(!pay)}><Icon name="plus" /> Record a payment</button>}{pay && <form className="row g-2 mt-2" onSubmit={e => {
-        e.preventDefault();
-        action(() => api(`/records/invoices/${record._id}/payments`, {
-          method: 'POST',
-          body: {
-            amount: Number(amount),
-            reference,
-            date: payDate
-          }
-        }), 'Payment recorded.');
-      }}><div className="col-md-4"><label className="form-label" htmlFor="payment-amount">Amount (INR)</label><input id="payment-amount" type="number" min="0.01" max={record.balance} step="0.01" className="form-control" value={amount} onChange={e => setAmount(e.target.value)} required /></div><div className="col-md-4"><label className="form-label" htmlFor="payment-ref">Reference</label><input id="payment-ref" className="form-control" value={reference} onChange={e => setReference(e.target.value)} required /></div><div className="col-md-4"><label className="form-label" htmlFor="payment-date">Date</label><input id="payment-date" type="date" className="form-control" value={payDate} onChange={e => setPayDate(e.target.value)} required /></div><div className="col-12"><button className="btn btn-primary" disabled={busy}>Save payment</button></div></form>}</section>}{module === 'salaries' && <section className="detail-section"><h3>Net salary: {money(record.net)}</h3>{record.paidAt ? <p><Badge value="paid" /> Disbursed on {day(record.paidAt)}</p> : manager && <button className="btn btn-primary" disabled={busy} onClick={() => action(() => api(`/records/salaries/${record._id}/disburse`, {
-        method: 'POST'
-      }), 'Salary marked as disbursed.')}>Mark as disbursed</button>}</section>}{module === 'performance' && <p className="performance-score">Overall score <strong>{record.score}/100</strong></p>}<section className="detail-section"><div className="d-flex justify-content-between align-items-center"><h3>{module === 'video-projects' ? 'Files & revision versions' : 'Attachments'}</h3>{write && <label className="btn btn-white btn-sm"><Icon name="paperclip" /> {busy ? 'Uploading…' : 'Upload file'}<input type="file" className="visually-hidden" accept="image/jpeg,image/png,application/pdf,video/mp4,video/webm" disabled={busy} onChange={e => {
-            const file = e.target.files[0];
-            if (!file) return;
-            const body = new FormData();
-            body.append('file', file);
-            action(() => api(`/records/${module}/${record._id}/attachments`, {
-              method: 'POST',
-              body
-            }), 'File uploaded.');
-            e.target.value = '';
-          }} /></label>}</div><small className="text-muted">JPEG, PNG, PDF, MP4 or WebM · up to 50 MB</small><div className="attachments">{record.attachments.length ? record.attachments.map(f => <button key={f._id} className="attachment" onClick={() => action(() => download(`/records/${module}/${record._id}/attachments/${f._id}`, f.name), 'Download ready.')}><Icon name={f.mime.startsWith('video') ? 'file-video' : 'file'} /><span>{f.name}<small>v{f.version} · {(f.size / 1024 / 1024).toFixed(2)} MB · {day(f.at)}</small></span><Icon name="download" /></button>) : <p className="text-muted mt-3">No attachments yet.</p>}</div></section><section className="detail-section"><h3>{module === 'video-projects' ? 'Revision notes & discussion' : 'Discussion & updates'}</h3>{record.comments.map(c => <div className="comment" key={c._id}><Avatar name={c.name} small /><div><strong>{c.name}</strong><small>{day(c.at)}</small><p>{c.text}</p></div></div>)}{write && <form className="comment-form" onSubmit={e => {
-        e.preventDefault();
-        action(async () => {
-          await api(`/records/${module}/${record._id}/comments`, {
-            method: 'POST',
-            body: {
-              text
-            }
-          });
-          setText('');
-        }, 'Update added.');
-      }}><label className="visually-hidden" htmlFor="comment-text">Add an update</label><textarea id="comment-text" className="form-control" placeholder="Add a note or update for your team…" value={text} onChange={e => setText(e.target.value)} rows={2} maxLength={5000} required /><button className="btn btn-primary mt-2" disabled={busy || !text.trim()}>Post update <Icon name="arrow-right" /></button></form>}</section></Modal>;
-}
-function Milestones({
-  record,
-  manager,
-  onChanged
-}) {
-  const [title, setTitle] = useState(''),
-    [deadline, setDeadline] = useState(''),
-    [error, setError] = useState(null),
-    [busy, setBusy] = useState(false);
-  async function run(fn) {
-    setBusy(true);
-    try {
-      await fn();
-      setTitle('');
-      setDeadline('');
-      onChanged();
-    } catch (e) {
-      setError(e);
-    } finally {
-      setBusy(false);
-    }
-  }
-  return <section className="detail-section"><h3>Project milestones</h3>{error && <ErrorBox error={error} />}<div className="milestone-list">{(record.milestones || []).map(m => <label key={m._id}><input type="checkbox" className="form-check-input" checked={m.completed} disabled={!manager || busy} onChange={e => run(() => api('/records/projects/' + record._id + '/milestones/' + m._id, {
-          method: 'PATCH',
-          body: {
-            completed: e.target.checked
-          }
-        }))} /><span style={{
-          textDecoration: m.completed ? 'line-through' : 'none'
-        }}>{m.title}</span><small>{day(m.deadline)}</small></label>)}{!record.milestones?.length && <p className="text-muted">No milestones yet.</p>}</div>{manager && <form className="row g-2 mt-2" onSubmit={e => {
-      e.preventDefault();
-      run(() => api('/records/projects/' + record._id + '/milestones', {
-        method: 'POST',
-        body: {
-          title,
-          ...(deadline ? {
-            deadline
-          } : {})
-        }
-      }));
-    }}><div className="col-md-6"><input className="form-control" aria-label="Milestone title" placeholder="New milestone" value={title} maxLength={200} required onChange={e => setTitle(e.target.value)} /></div><div className="col-md-4"><input className="form-control" aria-label="Milestone deadline" type="date" value={deadline} onChange={e => setDeadline(e.target.value)} /></div><div className="col-md-2"><button className="btn btn-white w-100" disabled={busy}>Add</button></div></form>}</section>;
 }

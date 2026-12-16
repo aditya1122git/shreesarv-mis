@@ -8,6 +8,17 @@ export const Role = mongoose.model('Role', new Schema({
   write: [String],
   manage: [String]
 }, opts));
+export const Department = mongoose.model('Department', new Schema({
+  name: {
+    type: String,
+    required: true
+  },
+  key: {
+    type: String,
+    unique: true,
+    required: true
+  }
+}, opts));
 export const Counter = mongoose.model('Counter', new Schema({
   _id: String,
   value: {
@@ -24,7 +35,15 @@ export async function nextCode(key, prefix) {
     upsert: true,
     returnDocument: 'after'
   });
-  return prefix + String(c.value).padStart(key === 'employee' ? 3 : 4, '0');
+  const code = prefix + String(c.value).padStart(key === 'employee' ? 3 : 4, '0');
+  if (key === 'employee' && (await mongoose.model('User').exists({
+    $or: [{
+      employeeCode: code
+    }, {
+      employeeCodeHistory: code
+    }]
+  }))) return nextCode(key, prefix);
+  return code;
 }
 export const Captcha = mongoose.model('Captcha', new Schema({
   _id: String,

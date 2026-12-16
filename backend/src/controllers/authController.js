@@ -1,9 +1,12 @@
 import bcrypt from 'bcryptjs';
+import mongoose from 'mongoose';
+import { isAdmin } from '../middleware/authorization.js';
+import { applyEmployeeIdentity } from '../utils/employeeIdentity.js';
 import { z } from 'zod';
 import { User, Role } from '../models/index.js';
 import { fail, audit } from '../utils/helpers.js';
 import { session, publicUser } from '../utils/session.js';
-import { parse, password } from '../utils/validation.js';
+import { parse, password, employeeCodeSchema } from '../utils/validation.js';
 import { verifyCaptcha } from '../utils/captcha.js';
 export const signIn = async (req, res) => {
   const data = parse(z.object({
@@ -52,13 +55,24 @@ export const signOut = async (req, res) => {
   });
 };
 export const updateProfile = async (req, res) => {
-  const data = parse(z.object({
+  const shape = {
     name: z.string().trim().min(2).max(120),
     phone: z.string().max(30),
     address: z.string().max(500)
-  }).strict(), req.body);
-  Object.assign(req.user, data);
-  await req.user.save();
+  };
+  if (isAdmin(req.user)) {
+    shape.employeeCode = employeeCodeSchema.optional();
+    shape.email = z.email().toLowerCase().optional();
+  }
+  const data = parse(z.object(shape).strict(), req.body);
+  await mongoose.connection.transaction(async session => {
+    await applyEmployeeIdentity(req.user, data, session);
+    Object.assign(req.user, data);
+    await req.user.save({
+      session
+    });
+  });
+  await audit(req, 'Updated profile', 'employees', req.user._id);
   res.json(publicUser(req.user));
 };
 export const changePassword = async (req, res) => {

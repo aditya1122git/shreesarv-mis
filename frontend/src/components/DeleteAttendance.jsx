@@ -1,0 +1,35 @@
+import PasswordInput from './PasswordInput.jsx';
+import { useState } from 'react';
+import { api } from '../api.js';
+import { Modal, ErrorBox, Icon } from './UI.jsx';
+export default function DeleteAttendance({
+  record,
+  onClose,
+  onDeleted
+}) {
+  const [password, setPassword] = useState(''),
+    [error, setError] = useState(null),
+    [busy, setBusy] = useState(false);
+  return <Modal title="Delete attendance record?" onClose={() => {
+    if (!busy) onClose();
+  }}><p><strong>{record.employee?.name}</strong> - {record.employee?.employeeCode} - {record.date}</p><p>This permanently removes this attendance record and its saved check-in/out selfies.</p>{error && <ErrorBox error={error} />}<form onSubmit={async event => {
+      event.preventDefault();
+      if (busy) return;
+      setBusy(true);
+      setError(null);
+      try {
+        await api('/attendance/' + record._id, {
+          method: 'DELETE',
+          body: {
+            password
+          }
+        });
+        setPassword('');
+        onDeleted();
+        onClose();
+      } catch (error) {
+        setError(error);
+        setBusy(false);
+      }
+    }}><label className="form-label" htmlFor="attendance-delete-password">Enter Password</label><PasswordInput id="attendance-delete-password" className="form-control" autoComplete="current-password" value={password} maxLength={128} required disabled={busy} onChange={event => setPassword(event.target.value)} /><div className="dialog-actions"><button type="button" className="btn btn-light" disabled={busy} onClick={onClose}>Cancel</button><button className="btn btn-danger" disabled={busy || !password}><Icon name="trash" /> {busy ? 'Deleting...' : 'Confirm deletion'}</button></div></form></Modal>;
+}

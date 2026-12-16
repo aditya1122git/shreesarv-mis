@@ -24,8 +24,13 @@ Run: npm run dev:demo
 
 The opt-in demo starts a temporary MongoDB replica set and sample company records. It prints its demo credentials in the terminal. Open http://localhost:5173 and sign in with EMP001 / ShreesarvDemo@2026. All sample employee accounts use that demo password. The first run needs internet to download a MongoDB binary. Stop with Ctrl+C. This mode overrides the Atlas URI and never touches your company database; its data is discarded when it stops. Never deploy demo mode.
 
+## Legacy feature comparison
+
+See [LEGACY_PARITY.md](LEGACY_PARITY.md) for the supplied ZIP comparison, restored workflows and integration boundaries. Add employee now includes Facebook/Instagram/X usernames and profile links; those same records appear in Social Accounts and employee profiles.
+
 ## Included workflows
 
+- New and reset passwords require at least 8 characters, including uppercase, lowercase, a number and a special character. Password fields provide visibility toggles; My Profile opens the password form with Update Password. Super Admin can edit employee IDs and emails, including their own, while keeping existing record assignments.
 - Authentication using HTTP-only JWT cookies, password changes, administrator credential resets, session revocation and login rate limiting, and mandatory single-use image CAPTCHA (5-minute expiry).
 - Twelve roles, configurable module view/update/manage permissions, protected Super Admin and read-only Administration roles, and server-side record isolation.
 - Employees, departments, staff directory, sequential non-reused employee IDs, profile photos and archive/restore through employment status.

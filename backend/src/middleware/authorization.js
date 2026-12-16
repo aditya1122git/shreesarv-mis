@@ -13,6 +13,8 @@ export function scope(user, module) {
       assignedTo: user._id
     }, {
       createdBy: user._id
+    }, {
+      'data.team': String(user._id)
     }]
   };
 }

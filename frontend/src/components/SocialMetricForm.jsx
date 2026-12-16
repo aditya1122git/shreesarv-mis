@@ -1,0 +1,81 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api, today } from '../api.js';
+import { Modal, Icon, ErrorBox, Loading } from './UI.jsx';
+import { SocialPlatformIcon } from './SocialProfiles.jsx';
+export const socialMetricFields = [['posts', 'Posts'], ['followers', 'Followers'], ['likes', 'Likes'], ['comments', 'Comments'], ['shares', 'Shares'], ['reach', 'Reach'], ['impressions', 'Impressions'], ['engagements', 'Engagements']];
+const key = account => account.kind + ':' + account._id;
+export default function SocialMetricForm({
+  record,
+  onClose,
+  onSaved,
+  platformPreset = ''
+}) {
+  const initial = record?.data.account ? 'account:' + record.data.account : record?.data.page ? 'page:' + record.data.page : record ? 'legacy' : '';
+  const [accounts, setAccounts] = useState([]),
+    [account, setAccount] = useState(initial),
+    [loading, setLoading] = useState(true),
+    [error, setError] = useState(null),
+    [busy, setBusy] = useState(false);
+  const [form, setForm] = useState({
+    entryDate: record?.data.entryDate || today(),
+    description: record?.data.description || '',
+    ...Object.fromEntries(socialMetricFields.map(([field]) => [field, record?.data[field] ?? 0]))
+  });
+  useEffect(() => {
+    let active = true;
+    api('/records/social-metrics/accounts').then(accounts => active && setAccounts(accounts)).catch(error => active && setError(error)).finally(() => active && setLoading(false));
+    return () => {
+      active = false;
+    };
+  }, []);
+  const choices = accounts.filter(account => !platformPreset || record || account.platform === platformPreset);
+  const selected = choices.find(item => key(item) === account);
+  const historic = Boolean(record && account === initial && !selected);
+  function select(value) {
+    setAccount(value);
+    const saved = accounts.find(item => key(item) === value);
+    if (saved) setForm(previous => ({
+      ...previous,
+      followers: saved.followers || 0
+    }));
+  }
+  async function submit(event) {
+    event.preventDefault();
+    if (busy || loading) return;
+    if (!selected && !historic) {
+      setError(new Error('Choose an assigned account.'));
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const body = {
+      entryDate: form.entryDate,
+      description: form.description,
+      ...Object.fromEntries(socialMetricFields.map(([field]) => [field, Number(form[field] || 0)]))
+    };
+    // Unchanged historical records preserve their snapshot even if an account is later archived.
+    if (selected && (!record || account !== initial)) body[selected.kind] = selected._id;
+    try {
+      const saved = await api('/records/social-metrics' + (record ? '/' + record._id : ''), {
+        method: record ? 'PATCH' : 'POST',
+        body
+      });
+      onSaved(saved);
+      onClose();
+    } catch (error) {
+      setError(error);
+      setBusy(false);
+    }
+  }
+  return <Modal title={record ? 'Edit Daily Social Data' : 'Add Daily Social Data'} wide onClose={onClose}><p className="text-muted">Select an assigned account and enter its daily results. Profile details are filled from the saved account.</p>{error && <ErrorBox error={error} />} {loading ? <Loading /> : <form onSubmit={submit}><div className="row g-3"><div className="col-md-8"><label className="form-label" htmlFor="metric-account">Account <span className="required">*</span></label><select id="metric-account" className="form-select" value={account} onChange={event => select(event.target.value)} required><option value="">Select assigned account</option>{historic && <option value={initial}>{record.title} - historical account</option>}{['Facebook', 'Instagram', 'X'].map(platform => <optgroup key={platform} label={platform}>{choices.filter(account => account.platform === platform).map(account => <option key={key(account)} value={key(account)}>{account.title}{account.username ? ' (@' + account.username + ')' : ''}{account.assignedTo ? ' - ' + account.assignedTo.employeeCode : ''}</option>)}</optgroup>)}</select>{!choices.length && !historic && <div className="alert alert-info mt-3">No {platformPreset || ''} accounts are assigned. Ask your administrator to assign an account first.</div>}</div><div className="col-md-4"><label className="form-label" htmlFor="metric-date">Entry date <span className="required">*</span></label><input id="metric-date" type="date" className="form-control" value={form.entryDate} required onChange={event => setForm({
+            ...form,
+            entryDate: event.target.value
+          })} /></div>{(selected || historic) && <div className="col-12"><div className="metric-account-preview"><span className={'platform-badge platform-' + (selected?.platform || record.data.platform).toLowerCase()}><SocialPlatformIcon platform={selected?.platform || record.data.platform} /></span><div><strong>{selected?.title || record.title}</strong><small>{selected?.platform || record.data.platform}{selected?.assignedTo ? ' - ' + selected.assignedTo.employeeCode + ' - ' + selected.assignedTo.name : ''}</small>{(selected?.url || record?.data.url) && <a href={selected?.url || record.data.url} target="_blank" rel="noopener noreferrer">{selected?.username ? '@' + selected.username : record?.data.username ? '@' + record.data.username : 'Open profile'} <Icon name="arrow-up-right-from-square" /></a>}</div></div></div>}{socialMetricFields.map(([field, title]) => <div className="col-md-6" key={field}><label className="form-label" htmlFor={'metric-' + field}>{title}</label><input id={'metric-' + field} className="form-control" type="number" min="0" max="1000000000000" step="1" value={form[field]} onChange={event => setForm({
+            ...form,
+            [field]: event.target.value
+          })} /></div>)}<div className="col-12"><label className="form-label" htmlFor="metric-notes">Daily work notes</label><textarea id="metric-notes" className="form-control" rows={3} value={form.description} maxLength={10000} onChange={event => setForm({
+            ...form,
+            description: event.target.value
+          })} /></div></div><div className="dialog-actions"><button type="button" className="btn btn-light" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy || !selected && !historic}>{busy ? 'Saving...' : 'Save daily data'}</button></div></form>}</Modal>;
+}

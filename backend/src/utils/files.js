@@ -36,3 +36,30 @@ export function sendFile(res, file, name) {
   res.set('Content-Security-Policy', "default-src 'none'");
   return res.download(path.join(config.uploadDir, file), name || file);
 }
+export function sendPrivateImage(res, file, {
+  download = false
+} = {}) {
+  if (!file || !/^[a-f\d-]+\.(jpg|png)$/.test(file)) throw fail(404, 'Photo not found.');
+  res.set('Cache-Control', 'private, no-store, max-age=0');
+  res.set('Pragma', 'no-cache');
+  res.set('Expires', '0');
+  res.set('Content-Security-Policy', "default-src 'none'; sandbox");
+  res.set('Content-Disposition', (download ? 'attachment' : 'inline') + '; filename="attendance-selfie.' + file.split('.').pop() + '"');
+  return res.sendFile(file, {
+    root: config.uploadDir,
+    dotfiles: 'deny',
+    cacheControl: false
+  });
+}
+export async function removePrivateFile(file) {
+  if (!file) return;
+  if (!/^[a-f\d-]+\.(jpg|png|pdf|mp4|webm)$/.test(file)) throw fail(400, 'Invalid private file reference.');
+  const base = path.resolve(config.uploadDir),
+    target = path.resolve(base, file);
+  if (!target.startsWith(base + path.sep)) throw fail(400, 'Invalid private file path.');
+  try {
+    await fs.promises.unlink(target);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+}

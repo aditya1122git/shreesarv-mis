@@ -137,6 +137,8 @@ export const getDashboard = async (req, res) => {
         assignedTo: req.user._id
       }, {
         createdBy: req.user._id
+      }, {
+        'data.team': String(req.user._id)
       }]
     })
   }).sort({
@@ -261,3 +263,19 @@ export function getHealth(req, res) {
     service: 'Shreesarv MIS'
   });
 }
+export const markNotificationRead = async (req, res) => {
+  const row = await Notification.findOneAndUpdate({
+    _id: parse(z.string().regex(/^[a-f0-9]{24}$/i), req.params.id),
+    user: req.user._id
+  }, {
+    $set: {
+      read: true
+    }
+  }, {
+    returnDocument: 'after'
+  });
+  if (!row) throw fail(404, 'Notification not found.');
+  res.json({
+    message: 'Notification marked as read.'
+  });
+};

@@ -1,12 +1,16 @@
 import { Router } from 'express';
 import { wrap } from '../utils/helpers.js';
 import { upload } from '../middleware/upload.js';
-import { getEmployeeOptions, getNextEmployeeCode, listEmployees, createEmployee, updateEmployee, resetEmployeePassword, uploadEmployeePhoto, downloadEmployeePhoto } from '../controllers/employeesController.js';
+import { listDepartments, createDepartment, createEmployeeBatch, getEmployeeSocialAccounts, getEmployeeOptions, getNextEmployeeCode, listEmployees, createEmployee, updateEmployee, resetEmployeePassword, uploadEmployeePhoto, downloadEmployeePhoto } from '../controllers/employeesController.js';
 const router = Router();
+router.get('/departments', wrap(listDepartments));
+router.post('/departments', wrap(createDepartment));
+router.post('/bulk', wrap(createEmployeeBatch));
 router.get('/options', wrap(getEmployeeOptions));
 router.get('/next-code', wrap(getNextEmployeeCode));
 router.get('/', wrap(listEmployees));
 router.post('/', wrap(createEmployee));
+router.get('/:id/social-accounts', wrap(getEmployeeSocialAccounts));
 router.patch('/:id', wrap(updateEmployee));
 router.post('/:id/reset-password', wrap(resetEmployeePassword));
 router.post('/:id/photo', upload.single('file'), wrap(uploadEmployeePhoto));

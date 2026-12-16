@@ -1,9 +1,20 @@
 import { z } from 'zod';
+import { passwordIsStrong, PASSWORD_HELP } from '../../../shared/password.js';
 import { modules } from '../../../shared/modules.js';
 import { fail } from './helpers.js';
 export const id = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid linked record');
 export const date = z.iso.date();
-export const password = z.string().min(12).max(128);
+export const password = z.string().min(8).max(128).refine(passwordIsStrong, PASSWORD_HELP);
+export const employeeCodeSchema = z.string().trim().toUpperCase().regex(/^EMP[0-9]{3,9}$/, 'Employee ID must look like EMP001.').refine(code => Number(code.slice(3)) > 0, 'Employee ID must have a positive number.');
+export const employeeSocialAccountSchema = z.object({
+  _id: id.optional(),
+  platform: z.enum(['Facebook', 'Instagram', 'X']),
+  title: z.string().trim().max(200).optional().default(''),
+  username: z.string().trim().transform(value => value.replace(/^@+/, '')).pipe(z.string().min(1).max(100).regex(/^[a-zA-Z0-9._-]+$/, 'Enter a username without spaces')),
+  url: z.url().refine(value => /^https?:\/\//i.test(value), 'Only HTTP or HTTPS profile links are allowed'),
+  followers: z.coerce.number().int().nonnegative().max(1e12).optional().default(0),
+  status: z.enum(['active', 'inactive']).optional().default('active')
+}).strict();
 export const employeeSchema = z.object({
   name: z.string().trim().min(2).max(120),
   email: z.email().toLowerCase(),
@@ -15,6 +26,7 @@ export const employeeSchema = z.object({
   joiningDate: date.optional(),
   salary: z.coerce.number().min(0).optional().default(0),
   status: z.enum(['active', 'on_leave', 'probation', 'archived', 'terminated']).optional().default('active'),
+  socialAccounts: z.array(employeeSocialAccountSchema).max(30).optional(),
   password: password.optional()
 }).strict();
 export function parse(schema, body) {
@@ -26,7 +38,7 @@ export function recordSchema(key) {
   const shape = {};
   for (const field of modules[key].fields) {
     let rule;
-    if (field.type === 'number') rule = z.coerce.number().min(field.min ?? 0).max(field.max ?? 1e12);else if (field.type === 'select') rule = z.enum(field.options);else if (field.type === 'relation') rule = id;else if (field.type === 'date') rule = date;else if (field.type === 'month') rule = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);else if (field.type === 'email') rule = z.email();else if (field.type === 'url') rule = z.url().refine(s => /^https?:\/\//i.test(s), 'Only HTTP or HTTPS URLs are allowed');else rule = z.string().trim().max(field.type === 'textarea' ? 10000 : 300).min(field.required ? 1 : 0);
+    if (field.type === 'number') rule = z.coerce.number().min(field.min ?? 0).max(field.max ?? 1e12);else if (field.type === 'select') rule = z.enum(field.options);else if (field.type === 'relation') rule = id;else if (field.type === 'multirelation') rule = z.array(id).max(100).refine(values => new Set(values).size === values.length, 'Duplicate team member');else if (field.type === 'time') rule = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);else if (field.type === 'date') rule = date;else if (field.type === 'month') rule = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);else if (field.type === 'email') rule = z.email();else if (field.type === 'url') rule = z.url().refine(s => /^https?:\/\//i.test(s), 'Only HTTP or HTTPS URLs are allowed');else rule = z.string().trim().max(field.type === 'textarea' ? 10000 : 300).min(field.required ? 1 : 0);
     shape[field.key] = field.required ? rule : rule.optional();
   }
   return z.object(shape).strict();
