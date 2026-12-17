@@ -143,11 +143,44 @@ export const exportRecords = async (req, res) => {
     createdAt: -1
   }).limit(10000).populate('assignedTo', 'name employeeCode');
   const fields = modules[req.module].fields.filter(field => !isMonitor(req.user) || field.key !== 'budget');
+  const lookups = {};
+  if (req.params.format === 'pdf') {
+    const relations = [...new Set(fields.filter(field => ['relation', 'multirelation'].includes(field.type)).map(field => field.relation))];
+    for (const relation of relations) {
+      const linked = fields.filter(field => field.relation === relation);
+      const ids = [...new Set(rows.flatMap(row => linked.flatMap(field => Array.isArray(row.data[field.key]) ? row.data[field.key] : [row.data[field.key]])).filter(value => typeof value === 'string' && /^[a-f0-9]{24}$/i.test(value)))];
+      const items = relation === 'employees' ? await User.find({
+        _id: {
+          $in: ids
+        }
+      }).select('name employeeCode').lean() : canRead(req.user, relation) ? await Record.find({
+        _id: {
+          $in: ids
+        },
+        module: relation,
+        archived: false,
+        ...scope(req.user, relation)
+      }).select('title').lean() : [];
+      lookups[relation] = new Map(items.map(item => [String(item._id), item.name ? item.employeeCode + ' - ' + item.name : item.title]));
+    }
+  }
+  const fieldValue = (field, row, r) => {
+    if (field.key === 'assignedTo') return row.assignedTo ? (req.params.format === 'pdf' ? row.assignedTo.employeeCode + ' - ' : '') + row.assignedTo.name : '';
+    const value = r.data[field.key];
+    if (req.params.format === 'pdf' && ['relation', 'multirelation'].includes(field.type)) {
+      if (!value || Array.isArray(value) && !value.length) return '';
+      return (Array.isArray(value) ? value : [value]).map(id => lookups[field.relation]?.get(String(id)) || 'Linked record unavailable').join(', ');
+    }
+    return Array.isArray(value) ? value.join(', ') : field.type === 'checkbox' ? value ? 'Yes' : 'No' : field.type === 'socialchannels' ? JSON.stringify(value || {}) : value ?? '';
+  };
   const data = rows.map(row => {
     const r = decorate(row, req.user);
     return {
       Code: r.code,
-      ...Object.fromEntries(fields.map(f => [f.label, f.key === 'assignedTo' ? row.assignedTo?.name || '' : Array.isArray(r.data[f.key]) ? r.data[f.key].join(', ') : f.type === 'checkbox' ? r.data[f.key] ? 'Yes' : 'No' : f.type === 'socialchannels' ? JSON.stringify(r.data[f.key] || {}) : r.data[f.key] ?? ''])),
+      ...Object.fromEntries(fields.map(field => [field.label, fieldValue(field, row, r)])),
+      ...(r.module === 'performance' && req.params.format === 'pdf' ? {
+        'Overall score': r.score
+      } : {}),
       ...(r.module === 'invoices' ? {
         Paid: r.paid,
         Balance: r.balance
@@ -158,7 +191,11 @@ export const exportRecords = async (req, res) => {
       } : {})
     };
   });
-  await exportRows(res, req.params.format, modules[req.module].label, data);
+  await exportRows(res, req.params.format, modules[req.module].label, data, {
+    period: req.query.month || (req.query.from || req.query.to ? (req.query.from || 'Start') + ' to ' + (req.query.to || 'Today') : undefined),
+    preparedBy: req.user.name,
+    filters: [req.query.platform && 'Platform: ' + req.query.platform, req.query.status && 'Status: ' + req.query.status].filter(Boolean)
+  });
 };
 export const listRecords = async (req, res) => {
   const page = Math.max(1, Math.min(100000, Number(req.query.page) || 1)),
@@ -179,10 +216,18 @@ export const createRecord = async (req, res) => {
   if (['tasks', 'projects', 'video-projects', 'performance'].includes(req.module) && !manager && !(req.module === 'video-projects' && req.user.role === 'Video Editor')) throw fail(403, 'Only a manager can create assignments or reviews.');
   const input = req.module === 'social-metrics' ? await prepareSocialMetric(req, clean(req.body)) : req.module === 'video-logs' ? await prepareVideoLog(req, clean(req.body)) : req.body;
   let data = parse(recordSchema(req.module), clean(input));
-  if(req.module==='social-accounts') {
-    if(data.assignedTo && !isAdmin(req.user) && String(data.assignedTo)!==String(req.user._id)) throw fail(403,'Only Super Admin can add an account for another employee.');
-    data.assignedTo ||= ['Media Person','Social Media Handler'].includes(req.user.role)?String(req.user._id):undefined;
-    if(data.assignedTo && !(await User.exists({_id:data.assignedTo,role:{$in:['Media Person','Social Media Handler']},status:{$nin:['archived','terminated']}})))throw fail(400,'Select a Media Person or Social Media Handler.');
+  if (req.module === 'social-accounts') {
+    if (data.assignedTo && !isAdmin(req.user) && String(data.assignedTo) !== String(req.user._id)) throw fail(403, 'Only Super Admin can add an account for another employee.');
+    data.assignedTo ||= ['Media Person', 'Social Media Handler'].includes(req.user.role) ? String(req.user._id) : undefined;
+    if (data.assignedTo && !(await User.exists({
+      _id: data.assignedTo,
+      role: {
+        $in: ['Media Person', 'Social Media Handler']
+      },
+      status: {
+        $nin: ['archived', 'terminated']
+      }
+    }))) throw fail(400, 'Select a Media Person or Social Media Handler.');
   }
   if (req.module === 'performance') data = await preparePerformanceReview(req, data);
   if (!manager && (data.team?.length || data.escalatedTo || data.editorialNotes)) throw fail(403, 'Only managers can assign teams, escalate tickets or add editorial decisions.');
@@ -282,7 +327,7 @@ export const getRecord = async (req, res) => {
 export const updateRecord = async (req, res) => {
   const row = await find(req),
     manager = canManage(req.user, req.module);
-  if(req.module==='social-accounts' && Object.hasOwn(req.body,'assignedTo')) throw fail(400,'Social account ownership is set when adding the account.');
+  if (req.module === 'social-accounts' && Object.hasOwn(req.body, 'assignedTo')) throw fail(400, 'Social account ownership is set when adding the account.');
   if (req.module === 'invoices' && row.payments.length || req.module === 'salaries' && row.paidAt) throw fail(409, 'Paid financial records cannot be edited. Add an adjustment record instead.');
   const previousRecipients = new Set([row.assignedTo, ...(row.data.team || []), row.data.escalatedTo].filter(Boolean).map(String));
   let data = parse(recordSchema(req.module).partial(), clean(req.body));
@@ -526,7 +571,7 @@ export const getRecordSummary = async (req, res) => {
           $ifNull: ['$data.reach', 0]
         }
       },
-likes: {
+      likes: {
         $sum: {
           $ifNull: ['$data.likes', 0]
         }

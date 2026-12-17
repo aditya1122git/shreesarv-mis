@@ -180,7 +180,10 @@ export const exportAttendanceReport = async (req, res) => {
       item.Hours = Math.round((item.Hours + attendanceHours(row)) * 100) / 100;
       return employees;
     }, {}));
-    return exportRows(res, req.params.format, 'Monthly attendance summary', summary);
+    return exportRows(res, req.params.format, 'Monthly attendance summary', summary, {
+      period: req.query.month,
+      preparedBy: req.user.name
+    });
   }
   await exportRows(res, req.params.format, 'Attendance report', rows.map(r => ({
     'Employee ID': r.employee?.employeeCode,
@@ -195,7 +198,10 @@ export const exportAttendanceReport = async (req, res) => {
     'Late minutes': r.lateMinutes,
     'Late duration': attendanceDuration(r.lateMinutes),
     'Overtime': attendanceDuration(attendanceOvertimeMinutes(r))
-  })));
+  })), {
+    period: req.query.month,
+    preparedBy: req.user.name
+  });
 };
 export const listLeaveRequests = async (req, res) => res.json(await Leave.find(personnel(req)).populate('employee', 'name employeeCode').sort({
   createdAt: -1

@@ -83,10 +83,10 @@ async function workRows(req) {
         const date = record.data.scheduledDate || record.updatedAt.toISOString().slice(0, 10);
         return date >= start && date <= end;
       }).length,
-      editorLogs: count('video-logs').filter(row=>row.data.entryDate>=start&&row.data.entryDate<=end).length,
-      editingHours: count('video-logs').filter(row=>row.data.entryDate>=start&&row.data.entryDate<=end).reduce((sum,row)=>sum+(row.data.editingHours||0),0),
-      loggedVideosEdited: count('video-logs').filter(row=>row.data.entryDate>=start&&row.data.entryDate<=end).reduce((sum,row)=>sum+(row.data.videosEdited||0),0),
-      loggedVideosDelivered: count('video-logs').filter(row=>row.data.entryDate>=start&&row.data.entryDate<=end).reduce((sum,row)=>sum+(row.data.videosDelivered||0),0),
+      editorLogs: count('video-logs').filter(row => row.data.entryDate >= start && row.data.entryDate <= end).length,
+      editingHours: count('video-logs').filter(row => row.data.entryDate >= start && row.data.entryDate <= end).reduce((sum, row) => sum + (row.data.editingHours || 0), 0),
+      loggedVideosEdited: count('video-logs').filter(row => row.data.entryDate >= start && row.data.entryDate <= end).reduce((sum, row) => sum + (row.data.videosEdited || 0), 0),
+      loggedVideosDelivered: count('video-logs').filter(row => row.data.entryDate >= start && row.data.entryDate <= end).reduce((sum, row) => sum + (row.data.videosDelivered || 0), 0),
       reports: reports.length,
       tasksReported: reports.reduce((sum, record) => sum + (record.data.tasksCompleted || 0), 0),
       postsCreated: reports.reduce((sum, row) => sum + (row.data.postsCreated || 0), 0),
@@ -135,7 +135,10 @@ export const exportWorkMonitoring = async (req, res) => {
       'Work hours': row.hours
     } : {}),
     'Quality review': row.quality ?? ''
-  })));
+  })), {
+    period: data.from + ' to ' + data.to,
+    preparedBy: req.user.name
+  });
 };
 export const getEmployeeWork = async (req, res) => {
   const id = validId(req.params.id);

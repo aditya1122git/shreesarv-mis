@@ -16,6 +16,7 @@ COPY frontend/package.json frontend/package.json
 COPY backend/package.json backend/package.json
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --chown=node:node backend/src backend/src
+COPY --chown=node:node backend/assets backend/assets
 COPY --chown=node:node backend/scripts/seed.js backend/scripts/seed.js
 COPY --chown=node:node shared shared
 COPY --from=build --chown=node:node /app/frontend/dist frontend/dist

@@ -17,3 +17,7 @@ Thumbs.db
 
 # Generated account credentials (never publish)
 backend/private/
+
+# Generated PDF previews and temporary rendering dependencies
+tmp/
+output/
