@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 async function seedDemo() {
   const admin = await User.findOne({
-      employeeCode: 'EMP001'
+      employeeCode: 'SIT001'
     }),
     password = await bcrypt.hash('ShreesarvDemo@2026', 12);
   const people = [['Aditi Sharma', 'HR Manager', 'People & Culture', 'HR Manager'], ['Rahul Verma', 'Project Manager', 'Engineering', 'Project Lead'], ['Priya Singh', 'Social Media Handler', 'Digital Media', 'Social Media Strategist'], ['Arjun Kumar', 'Video Editor', 'Creative Studio', 'Senior Video Editor'], ['Neha Patel', 'Employee', 'Engineering', 'Frontend Developer'], ['Rohan Das', 'Media Person', 'Editorial', 'Media Reporter']];
@@ -22,7 +22,7 @@ async function seedDemo() {
     designation,
     email: name.toLowerCase().replace(' ', '.') + '@demo.test',
     password,
-    employeeCode: await nextCode('employee', 'EMP'),
+    employeeCode: await nextCode('employee', 'SIT'),
     joiningDate: '2026-10-05',
     salary: 45000
   }));
@@ -217,7 +217,7 @@ await seed({
 });
 await seedDemo();
 await mongoose.disconnect();
-console.log('\nDEMO ONLY — http://localhost:5173 | EMP001 | ShreesarvDemo@2026\nData is temporary and is deleted when this command stops.\n');
+console.log('\nDEMO ONLY — http://localhost:5173 | SIT001 | ShreesarvDemo@2026\nData is temporary and is deleted when this command stops.\n');
 const child = spawn(process.execPath, [path.join(root, 'node_modules/concurrently/dist/bin/concurrently.js'), '-k', '-n', 'API,WEB', 'npm run dev -w backend', 'npm run dev -w frontend'], {
   cwd: root,
   env: process.env,

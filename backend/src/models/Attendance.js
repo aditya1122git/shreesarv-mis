@@ -9,6 +9,8 @@ export const Attendance = mongoose.model('Attendance', new Schema({
     type: String,
     required: true
   },
+  shiftStart: String,
+  shiftEnd: String,
   checkIn: Date,
   checkOut: Date,
   status: {
@@ -20,6 +22,7 @@ export const Attendance = mongoose.model('Attendance', new Schema({
     type: Number,
     default: 0
   },
+  overtimeMinutes: {type:Number,default:0},
   lateMinutes: {
     type: Number,
     default: 0
@@ -49,6 +52,8 @@ export const Attendance = mongoose.model('Attendance', new Schema({
     default: false
   },
   notes: String,
+  recordedByName: String,
+  recordedByRole: String,
   correctedBy: {
     type: oid,
     ref: 'User'

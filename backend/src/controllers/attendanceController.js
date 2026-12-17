@@ -1,3 +1,4 @@
+import { attendanceHours, attendanceLateMinutes, attendanceOvertimeMinutes, attendanceDuration } from '../../../shared/modules.js';
 import { OfficeLocation, validateAttendanceGps } from '../utils/geofence.js';
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
@@ -8,6 +9,12 @@ import { isAdmin, isHR } from '../middleware/authorization.js';
 import { parse, date } from '../utils/validation.js';
 import { removePrivateFile } from '../utils/files.js';
 import { exportRows } from '../utils/reports.js';
+const attendanceView = row => row ? {
+  ...row.toObject(),
+  hours: attendanceHours(row),
+  overtimeMinutes: attendanceOvertimeMinutes(row),
+  inProgress: Boolean(row.checkIn && !row.checkOut && !row.manual)
+} : null;
 const personnel = req => isHR(req.user) ? {} : {
   employee: req.user._id
 };
@@ -24,14 +31,39 @@ function filters(req) {
   }
   return q;
 }
-export const listAttendance = async (req, res) => res.json(await Attendance.find(filters(req)).populate('employee', 'name employeeCode department').sort({
+export const listAttendance = async (req, res) => res.json((await Attendance.find(filters(req)).populate('employee', 'name employeeCode department').populate('correctedBy', 'name role employeeCode').sort({
   date: -1
-}).limit(3000));
-export const getTodayAttendance = async (req, res) => res.json(await Attendance.findOne({
+}).limit(3000)).map(attendanceView));
+export const getTodayAttendance = async (req, res) => res.json(attendanceView(await Attendance.findOne({
   employee: req.user._id,
-  date: today()
-}));
+  $or: [{
+    date: today()
+  }, {
+    checkIn: {
+      $ne: null
+    },
+    checkOut: null,
+    deleting: {
+      $ne: true
+    }
+  }]
+}).sort({
+  checkIn: -1
+})));
 export const checkIn = async (req, res) => {
+  if (await Attendance.exists({
+    employee: req.user._id,
+    date: {
+      $ne: today()
+    },
+    checkIn: {
+      $ne: null
+    },
+    checkOut: null,
+    deleting: {
+      $ne: true
+    }
+  })) throw fail(409, 'Complete your previous check-out before starting a new workday.');
   const existing = await Attendance.findOne({
     employee: req.user._id,
     date: today()
@@ -39,18 +71,16 @@ export const checkIn = async (req, res) => {
   if (existing?.deleting) throw fail(409, 'This attendance record is being deleted. Try again after deletion finishes.');
   if (existing?.checkIn) throw fail(409, 'You have already checked in today.');
   const data = await validateAttendanceGps(req);
-  const now = new Date(),
-    parts = new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Asia/Kolkata',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23'
-    }).format(now).split(':').map(Number);
-  const late = Math.max(0, parts[0] * 60 + parts[1] - (9 * 60 + 30));
+  const now = new Date();
+  const shiftStart = req.user.shiftStart || '10:00',
+    shiftEnd = req.user.shiftEnd || '18:00';
+  const late = attendanceLateMinutes(now, shiftStart, shiftEnd);
   const entry = {
     employee: req.user._id,
     date: today(),
     checkIn: now,
+    shiftStart,
+    shiftEnd,
     status: late > 0 ? 'late' : 'present',
     lateMinutes: late,
     gpsCheckIn: data,
@@ -81,7 +111,6 @@ export const checkIn = async (req, res) => {
 export const checkOut = async (req, res) => {
   const existing = await Attendance.findOne({
     employee: req.user._id,
-    date: today(),
     checkIn: {
       $ne: null
     },
@@ -89,6 +118,8 @@ export const checkOut = async (req, res) => {
       $ne: true
     },
     checkOut: null
+  }).sort({
+    checkIn: -1
   });
   if (!existing) throw fail(409, 'Check in first, or you have already checked out.');
   const gps = await validateAttendanceGps(req);
@@ -103,6 +134,10 @@ export const checkOut = async (req, res) => {
     $set: {
       checkOut: now,
       gpsCheckOut: gps,
+      overtimeMinutes: attendanceOvertimeMinutes({
+        ...existing.toObject(),
+        checkOut: now
+      }),
       hours: Math.round((now - existing.checkIn) / 3600000 * 100) / 100
     }
   }, {
@@ -115,7 +150,7 @@ export const checkOut = async (req, res) => {
   res.json(row);
 };
 export const exportAttendanceReport = async (req, res) => {
-  const rows = await Attendance.find(filters(req)).populate('employee', 'name employeeCode').sort({
+  const rows = await Attendance.find(filters(req)).populate('employee', 'name employeeCode').populate('correctedBy', 'name role employeeCode').sort({
     date: -1
   }).limit(10000);
   if (req.query.summary === '1') {
@@ -130,7 +165,8 @@ export const exportAttendanceReport = async (req, res) => {
         'Half day': 0,
         Absent: 0,
         'On leave': 0,
-        Hours: 0
+        Hours: 0,
+        'Overtime (minutes)': 0
       };
       const column = {
         present: 'Present',
@@ -140,7 +176,8 @@ export const exportAttendanceReport = async (req, res) => {
         on_leave: 'On leave'
       }[row.status];
       if (column) item[column] += 1;
-      item.Hours = Math.round((item.Hours + (row.hours || 0)) * 100) / 100;
+      item['Overtime (minutes)'] += attendanceOvertimeMinutes(row);
+      item.Hours = Math.round((item.Hours + attendanceHours(row)) * 100) / 100;
       return employees;
     }, {}));
     return exportRows(res, req.params.format, 'Monthly attendance summary', summary);
@@ -152,8 +189,12 @@ export const exportAttendanceReport = async (req, res) => {
     Status: r.status,
     'Check in': r.checkIn?.toISOString(),
     'Check out': r.checkOut?.toISOString(),
-    Hours: r.hours,
-    'Late minutes': r.lateMinutes
+    Hours: attendanceHours(r),
+    'Manual entry by': r.manual ? r.recordedByName || r.correctedBy?.name || '' : '',
+    'Entry role': r.manual ? r.recordedByRole || r.correctedBy?.role || '' : '',
+    'Late minutes': r.lateMinutes,
+    'Late duration': attendanceDuration(r.lateMinutes),
+    'Overtime': attendanceDuration(attendanceOvertimeMinutes(r))
   })));
 };
 export const listLeaveRequests = async (req, res) => res.json(await Leave.find(personnel(req)).populate('employee', 'name employeeCode').sort({
@@ -301,7 +342,9 @@ export const saveManualAttendance = async (req, res) => {
     $set: {
       ...data,
       manual: true,
-      correctedBy: req.user._id
+      correctedBy: req.user._id,
+      recordedByName: req.user.name,
+      recordedByRole: req.user.role
     }
   }, {
     upsert: true,
@@ -378,7 +421,7 @@ export async function getLocationPolicy(req, res) {
     status: {
       $nin: ['archived', 'terminated']
     }
-  }).select('name employeeCode role attendanceMode attendanceRadius').sort({
+  }).select('name employeeCode role attendanceMode attendanceRadius shiftStart shiftEnd').sort({
     employeeCode: 1
   }) : undefined;
   res.json({
@@ -412,12 +455,20 @@ export async function saveUserRadius(req, res) {
   if (!isAdmin(req.user)) throw fail(403, 'Only Super Admin can change attendance radius.');
   const body = parse(z.object({
     mode: z.enum(['office', 'anywhere']),
-    radius: z.number().positive().max(100000)
+    radius: z.number().positive().max(100000),
+    shiftStart: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+    shiftEnd: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional()
   }).strict(), req.body);
   const user = await User.findByIdAndUpdate(validId(req.params.id), {
     $set: {
       attendanceMode: body.mode,
-      attendanceRadius: body.radius
+      attendanceRadius: body.radius,
+      ...(body.shiftStart !== undefined ? {
+        shiftStart: body.shiftStart
+      } : {}),
+      ...(body.shiftEnd !== undefined ? {
+        shiftEnd: body.shiftEnd
+      } : {})
     }
   }, {
     returnDocument: 'after',
@@ -429,5 +480,4 @@ export async function saveUserRadius(req, res) {
     message: 'Attendance location access saved.'
   });
 }
-
-export const checkAttendanceLocation = async (req,res) => res.json(await validateAttendanceGps(req));
+export const checkAttendanceLocation = async (req, res) => res.json(await validateAttendanceGps(req));

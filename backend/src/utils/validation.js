@@ -5,7 +5,7 @@ import { fail } from './helpers.js';
 export const id = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid linked record');
 export const date = z.iso.date();
 export const password = z.string().min(8).max(128).refine(passwordIsStrong, PASSWORD_HELP);
-export const employeeCodeSchema = z.string().trim().toUpperCase().regex(/^EMP[0-9]{3,9}$/, 'Employee ID must look like EMP001.').refine(code => Number(code.slice(3)) > 0, 'Employee ID must have a positive number.');
+export const employeeCodeSchema = z.string().trim().toUpperCase().regex(/^SIT[0-9]{3,9}$/, 'Employee ID must look like SIT001.').refine(code => Number(code.slice(3)) > 0, 'Employee ID must have a positive number.');
 export const employeeSocialAccountSchema = z.object({
   _id: id.optional(),
   platform: z.enum(['Facebook', 'Instagram', 'X']),
@@ -21,12 +21,14 @@ export const employeeSchema = z.object({
   role: z.string(),
   department: z.string().max(100).optional().default(''),
   designation: z.string().max(100).optional().default(''),
-  phone: z.string().max(30).optional().default(''),
-  address: z.string().max(500).optional().default(''),
+  phone: z.string().trim().regex(/^(?:\+91)?[0-9]{10}$/, 'Enter a 10-digit Indian phone number.').transform(value => '+91' + value.replace(/^\+91/, '')),
+  address: z.string().trim().min(1, 'Address is required.').max(500),
   joiningDate: date.optional(),
-  salary: z.coerce.number().min(0).optional().default(0),
+  salary: z.number().min(0),
   status: z.enum(['active', 'on_leave', 'probation', 'archived', 'terminated']).optional().default('active'),
-  attendanceMode: z.enum(['office','anywhere']).optional(),
+  shiftStart: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+  shiftEnd: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+  attendanceMode: z.enum(['office', 'anywhere']).optional(),
   attendanceRadius: z.number().min(0.01).max(100000).optional(),
   socialAccounts: z.array(employeeSocialAccountSchema).optional(),
   password: password.optional()

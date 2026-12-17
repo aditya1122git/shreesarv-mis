@@ -14,7 +14,8 @@ export function Roles() {
     [rows, setRows] = useState(null),
     [selected, setSelected] = useState(null),
     [error, setError] = useState(null),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [editingPermissions, setEditingPermissions] = useState(false);
   useEffect(() => {
     if (admin) api('/roles').then(r => {
       setRows(r);
@@ -24,6 +25,7 @@ export function Roles() {
   if (!admin) return <Empty title="Administrator access required" text="Your administrator manages role permissions." />;
   const protectedRole = ['Super Admin', 'Administration'].includes(selected?.name);
   function toggle(k, type, checked) {
+    if (!editingPermissions || protectedRole || busy) return;
     const next = {
       ...selected,
       read: [...selected.read],
@@ -44,6 +46,7 @@ export function Roles() {
     setSelected(next);
   }
   async function save() {
+    if (!editingPermissions || protectedRole || busy) return;
     setBusy(true);
     try {
       const role = await api('/roles/' + encodeURIComponent(selected.name), {
@@ -56,6 +59,7 @@ export function Roles() {
       });
       setRows(rows.map(r => r._id === role._id ? role : r));
       setSelected(role);
+      setEditingPermissions(false);
       notify('Role permissions updated.');
     } catch (e) {
       setError(e);
@@ -63,7 +67,18 @@ export function Roles() {
       setBusy(false);
     }
   }
-  return <><PageHead eyebrow="ADMINISTRATION" title="Roles & Permissions" description="Control who can view, update and manage each part of your company." />{error && <ErrorBox error={error} />} {!rows ? <Loading /> : <div className="roles-grid"><aside className="panel role-list">{rows.map(r => <button key={r._id} className={r.name === selected?.name ? 'active' : ''} onClick={() => setSelected(r)}><Icon name={r.name === 'Administration' ? 'eye' : 'shield-halved'} /><span>{r.name}<small>{r.read.length} modules</small></span></button>)}</aside><section className="panel"><div className="panel-head"><div><h2>{selected.name}</h2><p>{protectedRole ? 'Protected system role' : "Changes apply immediately to users in this role."}</p></div>{!protectedRole && <button className="btn btn-primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save permissions'}</button>}</div><div className="table-responsive"><table className="table permission-table"><thead><tr><th>MODULE</th><th>VIEW</th><th>UPDATE</th><th>MANAGE ALL</th></tr></thead><tbody>{Object.entries(modules).filter(([,m])=>!m.internal).map(([k, m]) => <tr key={k}><td><Icon name={m.icon} /> {m.label}</td>{['read', 'write', 'manage'].map(type => <td key={type}><input type="checkbox" className="form-check-input" aria-label={`${m.label}: ${type}`} checked={selected[type].includes(k)} disabled={protectedRole} onChange={e => toggle(k, type, e.target.checked)} /></td>)}</tr>)}</tbody></table></div><p className="permission-note">View and update access are limited to assigned or self-created records. Manage access allows all records in a module. Administration has a fixed, read-only monitoring scope.</p></section></div>}</>;
+  return <><PageHead eyebrow="ADMINISTRATION" title="Roles & Permissions" description="Control who can view, update and manage each part of your company." />{error && <ErrorBox error={error} />} {!rows ? <Loading /> : <div className="roles-grid"><aside className="panel role-list">{rows.map(r => <button key={r._id} className={r.name === selected?.name ? 'active' : ''} disabled={busy} onClick={() => {
+          setSelected(r);
+          setEditingPermissions(false);
+          setError(null);
+        }}><Icon name={r.name === 'Administration' ? 'eye' : 'shield-halved'} /><span>{r.name}<small>{r.read.length} modules</small></span></button>)}</aside><section className="panel"><div className="panel-head"><div><h2>{selected.name}</h2><p>{protectedRole ? 'Protected system role' : "Permission changes apply after saving."}</p></div>{!protectedRole && <div className="d-flex gap-2">{editingPermissions ? <><button type="button" className="btn btn-light" disabled={busy} onClick={() => {
+                setSelected(rows.find(role => role._id === selected._id));
+                setEditingPermissions(false);
+                setError(null);
+              }}>Cancel</button><button type="button" className="btn btn-primary" disabled={busy} onClick={save}>{busy ? 'Saving...' : 'Save permissions'}</button></> : <button type="button" className="btn btn-primary" onClick={() => {
+              setEditingPermissions(true);
+              setError(null);
+            }}>Update Permission</button>}</div>}</div><div className="table-responsive"><table className="table permission-table"><thead><tr><th>MODULE</th><th>VIEW</th><th>UPDATE</th><th>MANAGE ALL</th></tr></thead><tbody>{Object.entries(modules).filter(([, m]) => !m.internal).map(([k, m]) => <tr key={k}><td><Icon name={m.icon} /> {m.label}</td>{['read', 'write', 'manage'].map(type => <td key={type}><input type="checkbox" className="form-check-input" aria-label={`${m.label}: ${type}`} checked={selected[type].includes(k)} disabled={protectedRole || !editingPermissions || busy} onChange={e => toggle(k, type, e.target.checked)} /></td>)}</tr>)}</tbody></table></div><p className="permission-note">View and update access are limited to assigned or self-created records. Manage access allows all records in a module. Administration has a fixed, read-only monitoring scope.</p></section></div>}</>;
 }
 export function Profile() {
   const {
@@ -84,7 +99,8 @@ export function Profile() {
     }),
     [error, setError] = useState(null),
     [busy, setBusy] = useState(false),
-    [passwordOpen, setPasswordOpen] = useState(false);
+    [passwordOpen, setPasswordOpen] = useState(false),
+    [editingProfile, setEditingProfile] = useState(false);
   return <><PageHead eyebrow="YOUR WORKSPACE" title="My Profile & Security" description="Keep your details up to date and your account secure."><button className="btn btn-primary" onClick={() => setPasswordOpen(true)}><Icon name="lock" /> Update Password</button></PageHead>{error && <ErrorBox error={error} />}<div className="profile-grid"><aside className="panel profile-card"><Avatar name={user.name} employee={user} /><h2>{user.name}</h2><p>{user.designation || user.role}</p><Badge value={user.status} /><div className="profile-identity"><span>Employee ID<strong>{user.employeeCode}</strong></span><span>Department<strong>{user.department || 'Unassigned'}</strong></span><span>Email<strong>{user.email}</strong></span><span>Role<strong>{user.role}</strong></span></div><label className="btn btn-white"><Icon name="camera" /> Update profile photo<input type="file" className="visually-hidden" accept="image/jpeg,image/png" disabled={busy} onChange={async event => {
             const file = event.target.files[0];
             if (!file) return;
@@ -107,8 +123,27 @@ export function Profile() {
             } finally {
               setBusy(false);
             }
-          }} /></label>{user.photo && <button className="btn btn-white" disabled={busy} onClick={async () => {setBusy(true);try {const saved=await api('/employees/'+user._id+'/photo',{method:'DELETE'});setUser({...user,...saved,photo:null,access:user.access});notify('Profile photo removed.');}catch(error){setError(error)}finally{setBusy(false)}}}>Remove photo</button>}{user.photo && <button className="btn btn-link" onClick={() => window.open('/api/employees/' + user._id + '/photo', '_blank', 'noopener')}>View your photo</button>}</aside><div><section className="panel form-panel"><h2>Personal details</h2><p className="text-muted">Your everyday details, in one place.</p><form onSubmit={async event => {
+          }} /></label>{user.photo && <button className="btn btn-white" disabled={busy} onClick={async () => {
+          setBusy(true);
+          try {
+            const saved = await api('/employees/' + user._id + '/photo', {
+              method: 'DELETE'
+            });
+            setUser({
+              ...user,
+              ...saved,
+              photo: null,
+              access: user.access
+            });
+            notify('Profile photo removed.');
+          } catch (error) {
+            setError(error);
+          } finally {
+            setBusy(false);
+          }
+        }}>Remove photo</button>}{user.photo && <button className="btn btn-link" onClick={() => window.open('/api/employees/' + user._id + '/photo', '_blank', 'noopener')}>View your photo</button>}</aside><div><section className="panel form-panel"><h2>Personal details</h2><p className="text-muted">Your everyday details, in one place.</p><form onSubmit={async event => {
             event.preventDefault();
+            if (!editingProfile) return;
             setBusy(true);
             setError(null);
             try {
@@ -116,16 +151,21 @@ export function Profile() {
                 method: 'PATCH',
                 body: form
               }));
+              setEditingProfile(false);
               notify('Profile updated.');
             } catch (error) {
               setError(error);
             } finally {
               setBusy(false);
             }
-          }}>{[['name', 'Full name', 'text'], ...(admin ? [['employeeCode', 'Employee ID', 'text'], ['email', 'Email address', 'email'], ['designation','Designation','text']] : []), ['phone', 'Phone number', 'tel'], ['address', 'Address', 'text']].map(([key, title, type]) => <div className="mb-3" key={key}><label className="form-label" htmlFor={'profile-' + key}>{title}</label><input className="form-control" id={'profile-' + key} type={type} value={form[key]} required={['name', 'email', 'employeeCode'].includes(key)} placeholder={key === 'employeeCode' ? 'EMP001' : undefined} maxLength={key === 'employeeCode' ? 12 : key === 'name' ? 120 : undefined} onChange={event => setForm({
+          }}>{[['name', 'Full name', 'text'], ...(admin ? [['employeeCode', 'Employee ID', 'text'], ['email', 'Email address', 'email'], ['designation', 'Designation', 'text']] : []), ['phone', 'Phone number', 'tel'], ['address', 'Address', 'text']].map(([key, title, type]) => <div className="mb-3" key={key}><label className="form-label" htmlFor={'profile-' + key}>{title}{['name', 'email', 'employeeCode'].includes(key) && <span className="required" aria-hidden="true"> *</span>}</label>{editingProfile ? <input className="form-control" id={'profile-' + key} type={type} value={form[key]} readOnly={!editingProfile || busy} required={['name', 'email', 'employeeCode'].includes(key)} placeholder={key === 'employeeCode' ? 'SIT001' : undefined} maxLength={key === 'employeeCode' ? 12 : key === 'name' ? 120 : undefined} onChange={event => setForm({
                 ...form,
                 [key]: key === 'employeeCode' ? event.target.value.toUpperCase() : event.target.value
-              })} /></div>)}<button className="btn btn-primary" disabled={busy}>Save changes</button></form></section>{['Media Person','Social Media Handler'].includes(user.role) && <MySocialAccounts employeeId={user._id} />}</div></div>{passwordOpen && <UpdatePassword onClose={() => setPasswordOpen(false)} />}</>;
+              })} /> : <div id={'profile-' + key} className="profile-detail-value">{user[key] || '—'}</div>}</div>)}{editingProfile ? <div className="d-flex gap-2"><button type="button" className="btn btn-light" disabled={busy} onClick={() => {
+                setForm(Object.fromEntries(Object.keys(form).map(key => [key, user[key] || ''])));
+                setEditingProfile(false);
+                setError(null);
+              }}>Cancel</button><button className="btn btn-primary" disabled={busy}>Save</button></div> : <button type="button" className="btn btn-primary" disabled={busy} onClick={() => setEditingProfile(true)}>Update</button>}</form></section>{['Media Person', 'Social Media Handler'].includes(user.role) && <MySocialAccounts employeeId={user._id} />}</div></div>{passwordOpen && <UpdatePassword onClose={() => setPasswordOpen(false)} />}</>;
 }
 export function Notifications() {
   const {
@@ -134,13 +174,14 @@ export function Notifications() {
     } = useApp(),
     [rows, setRows] = useState(null),
     [error, setError] = useState(null),
-    [busy, setBusy] = useState(false), [category,setCategory]=useState('');
+    [busy, setBusy] = useState(false),
+    [category, setCategory] = useState('');
   const load = () => api('/notifications').then(setRows).catch(setError);
   useEffect(() => {
     load();
   }, []);
-  const notificationCategory=row=>row.link?.startsWith('/modules/')?row.link.split('/')[2].split('?')[0]:row.link==='/attendance'?'attendance':'general';
-  const filtered=(rows||[]).filter(row=>!category||notificationCategory(row)===category);
+  const notificationCategory = row => row.link?.startsWith('/modules/') ? row.link.split('/')[2].split('?')[0] : row.link === '/attendance' ? 'attendance' : 'general';
+  const filtered = (rows || []).filter(row => !category || notificationCategory(row) === category);
   return <><PageHead eyebrow="STAY IN THE LOOP" title="Notifications" description="Assignments, leave decisions and updates that matter to you.">{!monitor && <button className="btn btn-white" disabled={busy} onClick={async () => {
         setBusy(true);
         try {
@@ -167,7 +208,7 @@ export function Notifications() {
         } finally {
           setBusy(false);
         }
-      }}><Icon name="check-double" /> Mark all as read</button></PageHead>{error && <ErrorBox error={error} />}<section className="panel"><div className="list-toolbar"><select className="form-select filter-select" aria-label="Notification category" value={category} onChange={event=>setCategory(event.target.value)}><option value="">All categories</option>{[...new Set((rows||[]).map(notificationCategory))].map(value=><option key={value} value={value}>{label(value)}</option>)}</select></div>{!rows ? <Loading /> : filtered.length ? <div className="notifications-list">{filtered.map(r => <Link key={r._id} to={r.link || '/'} onClick={() => {
+      }}><Icon name="check-double" /> Mark all as read</button></PageHead>{error && <ErrorBox error={error} />}<section className="panel"><div className="list-toolbar"><select className="form-select filter-select" aria-label="Notification category" value={category} onChange={event => setCategory(event.target.value)}><option value="">All categories</option>{[...new Set((rows || []).map(notificationCategory))].map(value => <option key={value} value={value}>{label(value)}</option>)}</select></div>{!rows ? <Loading /> : filtered.length ? <div className="notifications-list">{filtered.map(r => <Link key={r._id} to={r.link || '/'} onClick={() => {
           if (!r.read) api('/notifications/' + r._id + '/read', {
             method: 'PATCH'
           }).catch(() => {});

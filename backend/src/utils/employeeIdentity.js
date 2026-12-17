@@ -3,7 +3,10 @@ import { fail } from './helpers.js';
 // Call inside the user's save transaction; identifiers stay tied to the same MongoDB user.
 export async function applyEmployeeIdentity(user, changes, session) {
   if (changes.employeeCode && changes.employeeCode !== user.employeeCode) {
-    if(await Counter.exists({_id:'employee',reservedCodes:changes.employeeCode}).session(session)) throw fail(409,'This employee ID was retired and cannot be reused.');
+    if (await Counter.exists({
+      _id: 'employee',
+      reservedCodes: changes.employeeCode
+    }).session(session)) throw fail(409, 'This employee ID was retired and cannot be reused.');
     const conflict = await User.exists({
       _id: {
         $ne: user._id

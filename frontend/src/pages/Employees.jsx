@@ -7,7 +7,7 @@ import { employeeSocialRoles } from '../../../shared/modules.js';
 import { useEffect, useState } from 'react';
 import { api, money, day } from '../api.js';
 import { useApp } from '../context.jsx';
-import { PageHead, Icon, Avatar, Badge, Stat, Modal, Loading, ErrorBox, Empty } from '../components/UI.jsx';
+import { PageHead, PhoneInput, Icon, Avatar, Badge, Stat, Modal, Loading, ErrorBox, Empty } from '../components/UI.jsx';
 export default function Employees() {
   const {
       hr,
@@ -70,8 +70,7 @@ function EmployeeForm({
     [socialAccounts, setSocialAccounts] = useState(employee?.socialAccounts?.length ? employee.socialAccounts : emptySocialAccounts()),
     [photo, setPhoto] = useState(null),
     [socialDirty, setSocialDirty] = useState(false),
-    [departmentOptions, setDepartmentOptions] = useState([]),
-    [newDepartment, setNewDepartment] = useState('');
+    [departmentOptions, setDepartmentOptions] = useState([]);
   const {
     notify
   } = useApp();
@@ -81,10 +80,10 @@ function EmployeeForm({
     email: employee?.email || '',
     phone: employee?.phone || '',
     department: employee?.department || '',
-    designation: employee?.designation || '',
+    designation: employee?.role || 'Employee',
     address: employee?.address || '',
     joiningDate: employee?.joiningDate || '',
-    salary: employee?.salary || 0,
+    salary: employee?.salary ?? '',
     role: employee?.role || 'Employee',
     status: employee?.status || 'active',
     attendanceMode: employee?.attendanceMode || 'office',
@@ -102,6 +101,7 @@ function EmployeeForm({
     setError(null);
     const body = {
       ...form,
+      designation: form.role,
       salary: Number(form.salary),
       attendanceRadius: form.attendanceMode === 'anywhere' ? Number(form.attendanceRadius) || 20 : Number(form.attendanceRadius),
       socialAccounts: socialAccounts.filter(account => account.username.trim() || account.url.trim() || account.title.trim()).map(account => ({
@@ -156,48 +156,38 @@ function EmployeeForm({
       setBusy(false);
     }
   }
-  return <Modal title={employee ? 'Edit employee' : `Add employee · ${nextCode}`} onClose={onClose} wide>{error && <ErrorBox error={error} />}<form onSubmit={submit}>{employee && admin && <div className="mb-3"><label className="form-label" htmlFor="emp-code">Employee ID</label><input id="emp-code" className="form-control" value={form.employeeCode} placeholder="EMP001" maxLength={12} required onChange={event => setForm({
+  return <Modal title={employee ? 'Edit employee' : `Add employee · ${nextCode}`} onClose={onClose} wide>{error && <ErrorBox error={error} />}<form onSubmit={submit}>{employee && admin && <div className="mb-3"><label className="form-label" htmlFor="emp-code">Employee ID<span className="required" aria-hidden="true"> *</span></label><input id="emp-code" className="form-control" value={form.employeeCode} placeholder="SIT001" maxLength={12} required onChange={event => setForm({
           ...form,
           employeeCode: event.target.value.toUpperCase()
-        })} /></div>}<div className="row g-3">{[['name', 'Full name', 'text'], ['email', 'Email', 'email'], ['phone', 'Phone', 'tel'], ['department', 'Department', 'text'], ['designation', 'Designation', 'text'], ['joiningDate', 'Joining date', 'date'], ['salary', 'Monthly salary (INR)', 'number'], ['address', 'Address', 'text']].map(([key, title, type]) => <div className="col-md-6" key={key}><label className="form-label" htmlFor={'emp-' + key}>{title}{['name', 'email'].includes(key) && ' *'}</label><input id={'emp-' + key} className="form-control" type={type} readOnly={Boolean(employee && !admin && key === 'email')} list={key === 'department' ? 'employee-departments' : undefined} value={form[key]} min={type === 'number' ? 0 : undefined} required={['name', 'email'].includes(key)} onChange={e => setForm({
+        })} /></div>}<div className="row g-3">{[['name', 'Full name', 'text'], ['email', 'Email', 'email'], ['phone', 'Phone', 'tel'], ['joiningDate', 'Joining date', 'date'], ['salary', 'Monthly salary (INR)', 'number'], ['address', 'Address', 'text']].map(([key, title, type]) => <div className="col-md-6" key={key}><label className="form-label" htmlFor={'emp-' + key}>{title}{['name', 'email', 'phone', 'salary', 'address'].includes(key) && <span className="required" aria-hidden="true"> *</span>}</label>{key === "phone" ? <PhoneInput id={'emp-' + key} className="form-control" value={form.phone} required autoComplete="tel-national" onChange={value => setForm({
+            ...form,
+            phone: value
+          })} /> : <input id={'emp-' + key} className="form-control" type={type} readOnly={Boolean(employee && !admin && key === 'email')} value={form[key]} min={type === 'number' ? 0 : undefined} required={['name', 'email', 'phone', 'salary', 'address'].includes(key)} onChange={e => setForm({
             ...form,
             [key]: e.target.value
-          })} /></div>)}<div className="col-md-6"><label className="form-label" htmlFor="emp-role">Access role</label><select id="emp-role" className="form-select" disabled={!admin} value={form.role} onChange={e => setForm({
+          })} />}</div>)}<div className="col-md-6"><label className="form-label" htmlFor="emp-department">Department</label><select id="emp-department" className="form-select" value={form.department} onChange={event => setForm({
             ...form,
-            role: e.target.value
-          })}>{roles.map(r => <option key={r._id}>{r.name}</option>)}</select>{!admin && <small className="text-muted">Super Admin assigns privileged roles.</small>}</div><div className="col-md-6"><label className="form-label" htmlFor="emp-status">Employment status</label><select id="emp-status" className="form-select" value={form.status} onChange={e => setForm({
+            department: event.target.value
+          })}><option value="">Select department</option>{[...new Set([...departmentOptions, form.department].filter(Boolean))].map(department => <option key={department} value={department}>{department}</option>)}</select></div><div className="col-md-6"><label className="form-label" htmlFor="emp-role">Designation<span className="required" aria-hidden="true"> *</span></label><select id="emp-role" className="form-select" required disabled={!admin} value={form.role} onChange={e => setForm({
+            ...form,
+            role: e.target.value,
+            designation: e.target.value
+          })}>{roles.map(r => <option key={r._id}>{r.name}</option>)}</select>{!admin && <small className="text-muted">Super Admin assigns privileged roles.</small>}</div><div className="col-md-6"><label className="form-label" htmlFor="emp-status">Employment status<span className="required" aria-hidden="true"> *</span></label><select id="emp-status" className="form-select" required value={form.status} onChange={e => setForm({
             ...form,
             status: e.target.value
-          })}>{['active', 'on_leave', 'probation', 'archived', 'terminated'].map(s => <option key={s} value={s}>{s.replaceAll('_', ' ')}</option>)}</select></div>{admin && <><div className="col-md-6"><label className="form-label" htmlFor="emp-attendance-mode">Attendance location</label><select id="emp-attendance-mode" className="form-select" value={form.attendanceMode} onChange={event => setForm({
-              ...form,
-              attendanceMode: event.target.value
-            })}><option value="office">Office radius</option><option value="anywhere">Anywhere</option></select></div><div className="col-md-6"><label className="form-label" htmlFor="emp-attendance-radius">Allowed radius (metres)</label><input id="emp-attendance-radius" type="number" className="form-control" min="0.01" max="100000" step="any" value={form.attendanceRadius} required={form.attendanceMode === 'office'} disabled={form.attendanceMode === 'anywhere'} onChange={event => setForm({
-              ...form,
-              attendanceRadius: event.target.value
-            })} /><small className="text-muted">{form.attendanceMode === 'anywhere' ? 'Attendance allowed from any GPS location.' : 'Distance from the office location. Default: 20 m.'}</small></div></>}{!employee && <div className="col-12"><label className="form-label" htmlFor="emp-password">Initial password · minimum 8 characters *</label><PasswordInput id="emp-password" className="form-control" minLength={8} maxLength={128} autoComplete="new-password" required value={form.password} onChange={e => setForm({
+          })}>{['active', 'on_leave', 'probation', 'archived', 'terminated'].map(s => <option key={s} value={s}>{s.replaceAll('_', ' ')}</option>)}</select></div>{admin && <div className="col-12"><div className="row g-3 attendance-setup-row"><div className="col-6"><label className="form-label" htmlFor="emp-attendance-mode">Attendance location<span className="required" aria-hidden="true"> *</span></label><select id="emp-attendance-mode" className="form-select" required value={form.attendanceMode} onChange={event => setForm({
+                ...form,
+                attendanceMode: event.target.value
+              })}><option value="office">Office radius</option><option value="anywhere">Anywhere</option></select></div><div className="col-6"><label className="form-label" htmlFor="emp-attendance-radius">Allowed radius (metres){form.attendanceMode === 'office' && <span className="required" aria-hidden="true"> *</span>}</label><input id="emp-attendance-radius" type="number" className="form-control" min="0.01" max="100000" step="any" value={form.attendanceRadius} required={form.attendanceMode === 'office'} disabled={form.attendanceMode === 'anywhere'} onChange={event => setForm({
+                ...form,
+                attendanceRadius: event.target.value
+              })} /><small className="text-muted">{form.attendanceMode === 'anywhere' ? 'Attendance allowed from any GPS location.' : 'Distance from the office location. Default: 20 m.'}</small></div></div></div>}{!employee && <div className="col-12"><label className="form-label" htmlFor="emp-password">Initial password · minimum 8 characters<span className="required" aria-hidden="true"> *</span></label><PasswordInput id="emp-password" className="form-control" minLength={8} maxLength={128} autoComplete="new-password" required value={form.password} onChange={e => setForm({
             ...form,
             password: e.target.value
-          })} newPassword /></div>}</div><div className="d-flex gap-2 mt-3"><input className="form-control" aria-label="New department name" placeholder="Add a reusable department" maxLength={100} value={newDepartment} onChange={event => setNewDepartment(event.target.value)} /><button type="button" className="btn btn-white text-nowrap" disabled={busy || newDepartment.trim().length < 2} onClick={async () => {
-          try {
-            const department = await api('/employees/departments', {
-              method: 'POST',
-              body: {
-                name: newDepartment
-              }
-            });
-            setDepartmentOptions([...new Set([...departmentOptions, department.name])].sort());
-            setForm({
-              ...form,
-              department: department.name
-            });
-            setNewDepartment('');
-          } catch (error) {
-            setError(error);
-          }
-        }}>Add department</button></div><datalist id="employee-departments">{departmentOptions.map(value => <option key={value}>{value}</option>)}</datalist>{showSocialAccounts && <EmployeeSocialFields accounts={socialAccounts} onChange={accounts => {
+          })} newPassword /></div>}</div>{showSocialAccounts && <EmployeeSocialFields accounts={socialAccounts} onChange={accounts => {
         setSocialAccounts(accounts);
         setSocialDirty(true);
-      }} />}<div className="mt-3"><label className="form-label" htmlFor="emp-photo">Profile photo (JPEG / PNG, up to 5 MB)</label><input id="emp-photo" className="form-control" type="file" accept="image/jpeg,image/png" onChange={event => setPhoto(event.target.files[0] || null)} /></div><div className="dialog-actions"><button type="button" className="btn btn-light" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save employee'}</button></div></form>{employee && admin && <section className="detail-section"><h3>Reset credentials</h3><p className="text-muted">The new password revokes all existing sessions for this employee.</p><form className="d-flex gap-2" onSubmit={async e => {
+      }} />}<div className="mt-3"><label className="form-label" htmlFor="emp-photo">Profile photo (JPEG / PNG, up to 5 MB)</label><input id="emp-photo" className="form-control" type="file" accept="image/jpeg,image/png" onChange={event => setPhoto(event.target.files[0] || null)} /></div><div className="dialog-actions"><button type="button" className="btn btn-light" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : employee ? 'Save Employee' : 'Create Employee'}</button></div></form>{employee && admin && <section className="detail-section"><h3>Reset credentials</h3><p className="text-muted">The new password revokes all existing sessions for this employee.</p><form className="d-flex gap-2" onSubmit={async e => {
         e.preventDefault();
         setBusy(true);
         try {

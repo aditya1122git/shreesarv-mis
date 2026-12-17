@@ -38,13 +38,16 @@ export async function nextCode(key, prefix) {
     returnDocument: 'after'
   });
   const code = prefix + String(c.value).padStart(key === 'employee' ? 3 : 4, '0');
-  if (key === 'employee' && (await mongoose.model('User').exists({
+  if (key === 'employee' && ((await Counter.exists({
+    _id: 'employee',
+    reservedCodes: code
+  })) || (await mongoose.model('User').exists({
     $or: [{
       employeeCode: code
     }, {
       employeeCodeHistory: code
     }]
-  }))) return nextCode(key, prefix);
+  })))) return nextCode(key, prefix);
   return code;
 }
 export const Captcha = mongoose.model('Captcha', new Schema({

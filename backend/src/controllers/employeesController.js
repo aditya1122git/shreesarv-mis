@@ -25,7 +25,7 @@ export const getNextEmployeeCode = async (req, res) => {
   if (!isHR(req.user)) throw fail(403, 'HR access required.');
   const c = await Counter.findById('employee');
   res.json({
-    code: 'EMP' + String((c?.value || 0) + 1).padStart(3, '0')
+    code: 'SIT' + String((c?.value || 0) + 1).padStart(3, '0')
   });
 };
 export const listEmployees = async (req, res) => {
@@ -48,7 +48,7 @@ export const listEmployees = async (req, res) => {
 export const createEmployee = async (req, res) => {
   if (!isHR(req.user)) throw fail(403, 'Only HR and Super Admin can create employees.');
   const data = parse(employeeSchema, req.body);
-  if (!isAdmin(req.user) && ('attendanceMode' in data || 'attendanceRadius' in data)) throw fail(403,'Only Super Admin can set attendance location access.');
+  if (!isAdmin(req.user) && ('attendanceMode' in data || 'attendanceRadius' in data || 'shiftStart' in data || 'shiftEnd' in data)) throw fail(403, 'Only Super Admin can set attendance location access.');
   if (!data.password) throw fail(400, 'An initial password of at least 8 characters with uppercase, lowercase, number and special character is required.');
   if (!(await Role.exists({
     name: data.role
@@ -60,8 +60,9 @@ export const createEmployee = async (req, res) => {
   } = data;
   if (socialAccounts?.length && !employeeSocialRoles.includes(data.role)) throw fail(400, 'Employee profile social accounts apply only to Media Person and Social Media Handler roles.');
   if (socialAccounts?.some(account => account._id)) throw fail(400, 'New employees cannot take over existing social accounts.');
+  if (details.role) details.designation = details.role;
   const accounts = await planEmployeeAccounts(socialAccounts);
-  const employeeCode = await nextCode('employee', 'EMP');
+  const employeeCode = await nextCode('employee', 'SIT');
   const hash = await bcrypt.hash(details.password, 12);
   let user;
   await mongoose.connection.transaction(async session => {
@@ -86,7 +87,7 @@ export const updateEmployee = async (req, res) => {
   }).extend({
     employeeCode: employeeCodeSchema.optional()
   }).partial(), req.body);
-  if (!isAdmin(req.user) && ('attendanceMode' in data || 'attendanceRadius' in data)) throw fail(403,'Only Super Admin can set attendance location access.');
+  if (!isAdmin(req.user) && ('attendanceMode' in data || 'attendanceRadius' in data || 'shiftStart' in data || 'shiftEnd' in data)) throw fail(403, 'Only Super Admin can set attendance location access.');
   if (!isAdmin(req.user) && (data.employeeCode && data.employeeCode !== user.employeeCode || data.email && data.email !== user.email)) throw fail(403, 'Only Super Admin can update employee IDs or email addresses.');
   if (!isAdmin(req.user) && (data.role || user.role === 'Super Admin')) throw fail(403, 'Only Super Admin can change roles or administrator accounts.');
   if (data.role && !(await Role.exists({
@@ -104,6 +105,7 @@ export const updateEmployee = async (req, res) => {
     socialAccounts,
     ...details
   } = data;
+  if(details.role)details.designation=details.role;
   const accounts = await planEmployeeAccounts(socialAccounts);
   if (socialAccounts?.length && !employeeSocialRoles.includes(details.role || user.role)) throw fail(400, 'Employee profile social accounts apply only to Media Person and Social Media Handler roles.');
   const revokeSessions = details.role && details.role !== user.role || ['archived', 'terminated'].includes(details.status);
@@ -154,7 +156,9 @@ export const uploadEmployeePhoto = async (req, res) => {
 export const downloadEmployeePhoto = async (req, res) => {
   if (String(req.user._id) !== req.params.id && !isHR(req.user)) throw fail(403, 'Private employee photo.');
   const user = await User.findById(validId(req.params.id));
-  return sendPrivateImage(res, user?.photo, { download: req.query.download === '1' });
+  return sendPrivateImage(res, user?.photo, {
+    download: req.query.download === '1'
+  });
 };
 export const getEmployeeSocialAccounts = async (req, res) => {
   const employeeId = validId(req.params.id);
@@ -210,7 +214,7 @@ export const createEmployeeBatch = async (req, res) => {
   for (const employee of data.employees) {
     if (!employee.password) throw fail(400, 'Each employee needs an initial password.');
     if (!roles.includes(employee.role)) throw fail(400, 'Choose a valid role for every employee.');
-    if (!isAdmin(req.user) && ('attendanceMode' in employee || 'attendanceRadius' in employee)) throw fail(403,'Only Super Admin can set attendance location access.');
+    if (!isAdmin(req.user) && ('attendanceMode' in employee || 'attendanceRadius' in employee || 'shiftStart' in employee || 'shiftEnd' in employee)) throw fail(403, 'Only Super Admin can set attendance location access.');
     if (!isAdmin(req.user) && employee.role !== 'Employee') throw fail(403, 'Only Super Admin can assign privileged roles.');
     if (employee.socialAccounts?.length && !employeeSocialRoles.includes(employee.role)) throw fail(400, 'Employee profile social accounts apply only to Media Person and Social Media Handler roles.');
     if (employee.socialAccounts?.some(account => account._id)) throw fail(400, 'New employees cannot take over existing social accounts.');
@@ -221,7 +225,8 @@ export const createEmployeeBatch = async (req, res) => {
     plans.push({
       details: {
         ...details,
-        employeeCode: await nextCode('employee', 'EMP'),
+        designation: details.role,
+        employeeCode: await nextCode('employee', 'SIT'),
         password: await bcrypt.hash(employee.password, 12)
       },
       accounts: await planEmployeeAccounts(socialAccounts)
@@ -241,26 +246,83 @@ export const createEmployeeBatch = async (req, res) => {
   await audit(req, 'Created employee batch (' + users.length + ')', 'employees', users[0]._id);
   res.status(201).json(await attachEmployeeAccounts(users.map(publicUser)));
 };
-
-export const removeEmployeePhoto = async (req,res) => {
- if(String(req.user._id)!==req.params.id && !isHR(req.user)) throw fail(403,'You can only update your own photo.');
- const user=await User.findById(validId(req.params.id));if(!user) throw fail(404,'Employee not found.');
- await removePrivateFile(user.photo);user.photo=undefined;await user.save();await audit(req,'Removed profile photo','employees',user._id);res.json(publicUser(user));
+export const removeEmployeePhoto = async (req, res) => {
+  if (String(req.user._id) !== req.params.id && !isHR(req.user)) throw fail(403, 'You can only update your own photo.');
+  const user = await User.findById(validId(req.params.id));
+  if (!user) throw fail(404, 'Employee not found.');
+  await removePrivateFile(user.photo);
+  user.photo = undefined;
+  await user.save();
+  await audit(req, 'Removed profile photo', 'employees', user._id);
+  res.json(publicUser(user));
 };
-
-export const deleteUnusedEmployee=async(req,res)=>{
- if(!isAdmin(req.user))throw fail(403,'Only Super Admin can delete unused employee accounts.');
- const data=parse(z.object({password:z.string().min(1).max(128)}).strict(),req.body);
- const actor=await User.findById(req.user._id).select('+password');if(!(await bcrypt.compare(data.password,actor.password)))throw fail(403,'Login password is incorrect.');
- const target=validId(req.params.id);if(target===String(req.user._id))throw fail(400,'You cannot delete your own signed-in account.');
- let photo;
- await mongoose.connection.transaction(async session=>{
-  const user=await User.findById(target).session(session);if(!user)throw fail(404,'Employee not found.');
-  if(user.role==='Super Admin')throw fail(409,'Archive administrator accounts instead of permanently deleting them.');
-  const history=await Record.exists({$or:[{assignedTo:target},{createdBy:target},{'data.team':target},{'data.escalatedTo':target},{'comments.author':target},{'attachments.uploadedBy':target},{'revisions.author':target},{'payments.recordedBy':target},{paidBy:target}]}).session(session);
-  if(history||await Attendance.exists({employee:target}).session(session)||await Leave.exists({$or:[{employee:target},{reviewer:target}]}).session(session))throw fail(409,'This employee has saved work, social accounts or attendance history. Archive the employee to preserve those records.');
-  photo=user.photo;await Counter.updateOne({_id:'employee'},{$addToSet:{reservedCodes:{$each:[user.employeeCode,...(user.employeeCodeHistory||[])]}}},{session,upsert:true});
-  await Notification.deleteMany({user:target}).session(session);await User.deleteOne({_id:target}).session(session);
- });
- await removePrivateFile(photo);await audit(req,'Deleted unused employee account','employees',target);res.json({message:'Unused employee account deleted. Its employee IDs remain retired.'});
+export const deleteUnusedEmployee = async (req, res) => {
+  if (!isAdmin(req.user)) throw fail(403, 'Only Super Admin can delete unused employee accounts.');
+  const data = parse(z.object({
+    password: z.string().min(1).max(128)
+  }).strict(), req.body);
+  const actor = await User.findById(req.user._id).select('+password');
+  if (!(await bcrypt.compare(data.password, actor.password))) throw fail(403, 'Login password is incorrect.');
+  const target = validId(req.params.id);
+  if (target === String(req.user._id)) throw fail(400, 'You cannot delete your own signed-in account.');
+  let photo;
+  await mongoose.connection.transaction(async session => {
+    const user = await User.findById(target).session(session);
+    if (!user) throw fail(404, 'Employee not found.');
+    if (user.role === 'Super Admin') throw fail(409, 'Archive administrator accounts instead of permanently deleting them.');
+    const history = await Record.exists({
+      $or: [{
+        assignedTo: target
+      }, {
+        createdBy: target
+      }, {
+        'data.team': target
+      }, {
+        'data.escalatedTo': target
+      }, {
+        'comments.author': target
+      }, {
+        'attachments.uploadedBy': target
+      }, {
+        'revisions.author': target
+      }, {
+        'payments.recordedBy': target
+      }, {
+        paidBy: target
+      }]
+    }).session(session);
+    if (history || (await Attendance.exists({
+      employee: target
+    }).session(session)) || (await Leave.exists({
+      $or: [{
+        employee: target
+      }, {
+        reviewer: target
+      }]
+    }).session(session))) throw fail(409, 'This employee has saved work, social accounts or attendance history. Archive the employee to preserve those records.');
+    photo = user.photo;
+    await Counter.updateOne({
+      _id: 'employee'
+    }, {
+      $addToSet: {
+        reservedCodes: {
+          $each: [user.employeeCode, ...(user.employeeCodeHistory || [])]
+        }
+      }
+    }, {
+      session,
+      upsert: true
+    });
+    await Notification.deleteMany({
+      user: target
+    }).session(session);
+    await User.deleteOne({
+      _id: target
+    }).session(session);
+  });
+  await removePrivateFile(photo);
+  await audit(req, 'Deleted unused employee account', 'employees', target);
+  res.json({
+    message: 'Unused employee account deleted. Its employee IDs remain retired.'
+  });
 };

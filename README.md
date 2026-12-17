@@ -22,7 +22,7 @@ Normal startup only connects MongoDB and starts the server. Account seeding runs
 
 Run: npm run dev:demo
 
-The opt-in demo starts a temporary MongoDB replica set and sample company records. It prints its demo credentials in the terminal. Open http://localhost:5173 and sign in with EMP001 / ShreesarvDemo@2026. All sample employee accounts use that demo password. The first run needs internet to download a MongoDB binary. Stop with Ctrl+C. This mode overrides the Atlas URI and never touches your company database; its data is discarded when it stops. Never deploy demo mode.
+The opt-in demo starts a temporary MongoDB replica set and sample company records. It prints its demo credentials in the terminal. Open http://localhost:5173 and sign in with SIT001 / ShreesarvDemo@2026. All sample employee accounts use that demo password. The first run needs internet to download a MongoDB binary. Stop with Ctrl+C. This mode overrides the Atlas URI and never touches your company database; its data is discarded when it stops. Never deploy demo mode.
 
 ## Legacy feature comparison
 
@@ -34,7 +34,7 @@ See [LEGACY_PARITY.md](LEGACY_PARITY.md) for the supplied ZIP comparison, restor
 - Authentication using HTTP-only JWT cookies, password changes, administrator credential resets, session revocation and login rate limiting, and mandatory single-use image CAPTCHA (5-minute expiry).
 - Twelve roles, configurable module view/update/manage permissions, protected Super Admin and read-only Administration roles, and server-side record isolation.
 - Employees, departments, staff directory, sequential non-reused employee IDs, profile photos and archive/restore through employment status.
-- GPS check-in/out with server-side Haversine distance checks, per-user office radius or Anywhere access, Leaflet/OpenStreetMap office map below the Super Admin attendance table, browser-only selfie preview (never uploaded), IST working hours and late arrival, monthly attendance exports, leave requests and transactional HR approvals with balance deduction. Workday starts at 09:30 IST; leave uses calendar days.
+- GPS check-in/out with server-side Haversine distance checks, per-user office radius or Anywhere access, Leaflet/OpenStreetMap office map below the Super Admin attendance table, browser-only selfie preview (never uploaded), IST working hours and late arrival, monthly attendance exports, leave requests and transactional HR approvals with balance deduction. Default shift is 10:00-18:00 IST; leave uses calendar days.
 - Tasks, priorities, progress, assignments, project/client links, comments and private attachments. Projects support budgets and milestone checklists.
 - Clients, contracts/quotations and communication logs.
 - Facebook, Instagram and X accounts, assigned Facebook Pages, content scheduling records and daily social metrics.
@@ -113,3 +113,13 @@ Social accounts have no per-user count cap. Media Person and Social Media Handle
 Attendance selfie UI: the compact preview requests GPS permission and checks radius through /api/attendance/location-check before enabling capture. The live face guide turns green for a clear detected face. Attendance has no map; only Super Admin office setup below the Attendance & Leave table retains Leaflet/OpenStreetMap. Attendance confirmation refreshes GPS and revalidates the same policy on the server.
 
 Super Admin can also set Office radius/Anywhere and a custom radius when creating or editing an employee. HR and employees cannot change attendance location access.
+
+Attendance shifts: the default is 10:00-18:00 IST; Super Admin can set shift times per user in the attendance access table. Startup upgrades the previous 09:30/no-end default pair while retaining other custom shift pairs. Shift settings are saved as a snapshot on check-in, so later changes do not rewrite past lateness. Open attendance shows elapsed hours with an In progress label, refreshing every 30 seconds; completed and manually corrected hours retain their recorded values. Office coordinates/name and personal profile details require Update before editing, followed by Save or Cancel. Attendance requests location automatically through browser permissions, without a separate location button.
+
+Overtime is worked time after the saved shift end; live and completed attendance show its duration alongside lateness. Checkout freezes the recorded duration. Manual corrections retain their entered work hours.
+
+View/edit controls: profile details render as plain text until Update. Employee access, radius and shift controls remain disabled until the row Update button is selected; Save is blue, Cancel discards edits, and saving locks the row again. Role checkboxes follow Update Permission -> Save permissions, with protected system roles always locked. System Overview and Interface Guide pages and navigation have been removed.
+
+Employee IDs now use SIT001, SIT002, etc. Existing accounts have already been migrated to SIT. Prefix-migration code has been removed; user MongoDB IDs, passwords and assignments are preserved, and SIT history/reservation checks prevent reuse. Future generation continues the counter without reusing IDs. In employee forms, Designation selects the access role; department uses the existing configured/used department dropdown. Required controls show an asterisk next to their label.
+
+Employee creation now requires phone, address and an explicitly entered nonnegative salary (zero is allowed). Indian phone numbers use a fixed +91 prefix with ten local digits; API storage uses +91 plus those digits. Bulk employee creation follows the same rules. Manual attendance shows the recording administrator's name and role, retained as a snapshot and included in exports.

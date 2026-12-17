@@ -73,14 +73,14 @@ export default function Login({
           {error && <ErrorBox error={error} />}
           <form onSubmit={submit}>
             <div className="login-field">
-              <label className="form-label" htmlFor="identifier">Employee ID or Email</label>
+              <label className="form-label" htmlFor="identifier">Employee ID or Email<span className="required" aria-hidden="true"> *</span></label>
               <div className="login-input">
                 <span className="login-input-icon"><Icon name="user" /></span>
                 <input id="identifier" className="form-control" value={identifier} onChange={e => setIdentifier(e.target.value)} autoComplete="username" required />
               </div>
             </div>
             <div className="login-field">
-              <label className="form-label" htmlFor="password">Password</label>
+              <label className="form-label" htmlFor="password">Password<span className="required" aria-hidden="true"> *</span></label>
               <div className="login-input">
                 <span className="login-input-icon"><Icon name="lock" /></span>
                 <input id="password" className="form-control" type={show ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required />
@@ -88,7 +88,7 @@ export default function Login({
               </div>
             </div>
             <div className="captcha-field" aria-busy={captchaLoading}>
-              <label className="form-label" htmlFor="captcha-answer">Security verification</label>
+              <label className="form-label" htmlFor="captcha-answer">Security verification<span className="required" aria-hidden="true"> *</span></label>
               <div className="captcha-challenge">
                 {captcha ? <img src={captcha.image} alt="CAPTCHA image with five letters and numbers" width="156" height="48" /> : <div className="captcha-placeholder" role="status">{captchaLoading ? 'Loading code...' : 'Code unavailable'}</div>}
                 <button type="button" className="captcha-refresh" disabled={captchaLoading || busy} onClick={refreshCaptcha} aria-label="Refresh CAPTCHA" title="Get a new code"><Icon name="arrows-rotate" /></button>

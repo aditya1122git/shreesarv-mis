@@ -109,7 +109,7 @@ export async function seed({
       }]
     }).select('+password');
     if (!existing && account.role === 'Super Admin') existing = await User.findOne({
-      employeeCode: 'EMP001',
+      employeeCode: 'SIT001',
       role: 'Super Admin'
     }).select('+password');
     if (existing) {
@@ -148,7 +148,7 @@ export async function seed({
         ...profile,
         email,
         password: await bcrypt.hash(credential.password, 12),
-        employeeCode: await nextCode('employee', 'EMP'),
+        employeeCode: await nextCode('employee', 'SIT'),
         joiningDate: '2026-10-05'
       });
       credential.employeeCode = created.employeeCode;

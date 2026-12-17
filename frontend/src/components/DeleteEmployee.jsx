@@ -28,5 +28,5 @@ export default function DeleteEmployee({
         setError(error);
         setBusy(false);
       }
-    }}><label className="form-label" htmlFor="delete-employee-password">Your login password</label><PasswordInput id="delete-employee-password" autoComplete="current-password" value={password} required disabled={busy} onChange={event => setPassword(event.target.value)} /><div className="dialog-actions"><button type="button" className="btn btn-light" disabled={busy} onClick={onClose}>Cancel</button><button className="btn btn-danger" disabled={busy}>{busy ? 'Deleting...' : 'Confirm deletion'}</button></div></form></Modal>;
+    }}><label className="form-label" htmlFor="delete-employee-password">Your login password<span className="required" aria-hidden="true"> *</span></label><PasswordInput id="delete-employee-password" autoComplete="current-password" value={password} required disabled={busy} onChange={event => setPassword(event.target.value)} /><div className="dialog-actions"><button type="button" className="btn btn-light" disabled={busy} onClick={onClose}>Cancel</button><button className="btn btn-danger" disabled={busy}>{busy ? 'Deleting...' : 'Confirm deletion'}</button></div></form></Modal>;
 }

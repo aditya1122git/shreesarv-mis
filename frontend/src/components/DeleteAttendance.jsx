@@ -12,7 +12,7 @@ export default function DeleteAttendance({
     [busy, setBusy] = useState(false);
   return <Modal title="Delete attendance record?" onClose={() => {
     if (!busy) onClose();
-  }}><p><strong>{record.employee?.name}</strong> - {record.employee?.employeeCode} - {record.date}</p><p>This permanently removes this attendance record.</p>{error && <ErrorBox error={error} />}<form onSubmit={async event => {
+  }} className="attendance-delete-dialog"><div className="attendance-delete-symbol"><Icon name="shield-halved" /></div><p><strong>{record.employee?.name}</strong> - {record.employee?.employeeCode} - {record.date}</p><p>This permanently removes this attendance record.</p>{error && <ErrorBox error={error} />}<form onSubmit={async event => {
       event.preventDefault();
       if (busy) return;
       setBusy(true);
@@ -31,5 +31,5 @@ export default function DeleteAttendance({
         setError(error);
         setBusy(false);
       }
-    }}><label className="form-label" htmlFor="attendance-delete-password">Enter Password</label><PasswordInput id="attendance-delete-password" className="form-control" autoComplete="current-password" value={password} maxLength={128} required disabled={busy} onChange={event => setPassword(event.target.value)} /><div className="dialog-actions"><button type="button" className="btn btn-light" disabled={busy} onClick={onClose}>Cancel</button><button className="btn btn-danger" disabled={busy || !password}><Icon name="trash" /> {busy ? 'Deleting...' : 'Confirm deletion'}</button></div></form></Modal>;
+    }}><label className="form-label" htmlFor="attendance-delete-password">Enter Password<span className="required" aria-hidden="true"> *</span></label><PasswordInput id="attendance-delete-password" className="form-control" autoComplete="current-password" value={password} maxLength={128} required disabled={busy} onChange={event => setPassword(event.target.value)} /><div className="dialog-actions"><button type="button" className="btn btn-light" disabled={busy} onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy || !password}><Icon name="trash" /> {busy ? 'Deleting...' : 'Confirm deletion'}</button></div></form></Modal>;
 }

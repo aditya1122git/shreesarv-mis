@@ -6,9 +6,14 @@ export const Icon = ({
 export const Badge = ({
   value
 }) => <span className={`status status-${String(value).replaceAll(' ', '_')}`}>{String(value || '—').replaceAll('_', ' ')}</span>;
-export function Avatar({name='',small=false,employee}) {
- const [failed,setFailed]=useState(false);useEffect(()=>setFailed(false),[employee?.photo]);
- return <span className={'avatar '+(small?'avatar-sm':'')}>{employee?.photo&&!failed?<img src={'/api/employees/'+employee._id+'/photo?v='+encodeURIComponent(employee.photo)} alt={name} onError={()=>setFailed(true)}/>:name.split(' ').slice(0,2).map(s=>s[0]).join('')||'SS'}</span>;
+export function Avatar({
+  name = '',
+  small = false,
+  employee
+}) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [employee?.photo]);
+  return <span className={'avatar ' + (small ? 'avatar-sm' : '')}>{employee?.photo && !failed ? <img src={'/api/employees/' + employee._id + '/photo?v=' + encodeURIComponent(employee.photo)} alt={name} onError={() => setFailed(true)} /> : name.split(' ').slice(0, 2).map(s => s[0]).join('') || 'SS'}</span>;
 }
 export function Loading() {
   return <div className="loading"><span className="spinner-border spinner-border-sm" /> Loading your workspace…</div>;
@@ -33,8 +38,9 @@ export function Modal({
   wide = false,
   className = ''
 }) {
-  const ref = useRef(null), closeRef=useRef(onClose);
-  closeRef.current=onClose;
+  const ref = useRef(null),
+    closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
     const previous = document.activeElement,
       overflow = document.body.style.overflow;
@@ -102,4 +108,12 @@ export function Confirm({
           setBusy(false);
         }
       }}>{busy ? 'Working…' : 'Confirm'}</button></div></Modal>;
+}
+export function PhoneInput({
+  value = '',
+  onChange,
+  ...props
+}) {
+  const digits = String(value).replace(/^\+91/, '').replace(/\D/g, '').slice(0, 10);
+  return <div className="phone-number-field"><span aria-hidden="true" className="phone-country-prefix">+91</span><input {...props} type="tel" inputMode="numeric" pattern="[0-9]{10}" minLength={10} maxLength={10} value={digits} onChange={event => onChange(event.target.value.replace(/\D/g, '').slice(0, 10))} /></div>;
 }

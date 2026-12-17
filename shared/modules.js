@@ -369,3 +369,43 @@ export function socialProfileUrl(platform, username, url) {
   }[platform];
   return base ? base + encodeURIComponent(handle) : '';
 }
+
+// Attendance clock helpers are shared by the API, exports and live interface.
+export function attendanceHours(row, now = Date.now()) {
+  if (row?.checkIn && !row.checkOut && !row.manual) return Math.round(Math.max(0, Number(now) - new Date(row.checkIn).getTime()) / 3600000 * 100) / 100;
+  return Number(row?.hours) || 0;
+}
+export function attendanceDuration(minutes) {
+  const total = Math.max(0, Math.floor(Number(minutes) || 0)),
+    hours = Math.floor(total / 60),
+    rest = total % 60;
+  return hours ? hours + ' Hour' + (rest ? ' ' + rest + ' Min' : '') : total + ' Min';
+}
+export function attendanceLateMinutes(instant, shiftStart = '10:00', shiftEnd = '') {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  }).format(new Date(instant)).split(':').map(Number);
+  const toMinutes = value => value.split(':').map(Number).reduce((h, m) => h * 60 + m);
+  let current = parts[0] * 60 + parts[1],
+    start = toMinutes(shiftStart);
+  if (shiftEnd && toMinutes(shiftEnd) < start && current <= toMinutes(shiftEnd)) current += 1440;
+  return Math.max(0, current - start);
+}
+export function attendanceOvertimeMinutes(row, now = Date.now()) {
+  if (!row?.checkIn || row.manual) return 0;
+  const start = row.shiftStart || '10:00',
+    end = row.shiftEnd || '18:00';
+  const day = row.date || new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date(row.checkIn));
+  let shiftEnd = new Date(day + 'T' + end + ':00+05:30').getTime();
+  if (end <= start) shiftEnd += 86400000;
+  const stop = row.checkOut ? new Date(row.checkOut).getTime() : Number(now);
+  return Math.max(0, Math.floor((stop - Math.max(shiftEnd, new Date(row.checkIn).getTime())) / 60000));
+}

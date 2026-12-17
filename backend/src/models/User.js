@@ -39,6 +39,8 @@ export const User = mongoose.model('User', new Schema({
     max: 100000,
     default: 20
   },
+  shiftStart: {type:String,default:'10:00'},
+  shiftEnd: {type:String,default:'18:00'},
   department: String,
   designation: String,
   phone: String,
