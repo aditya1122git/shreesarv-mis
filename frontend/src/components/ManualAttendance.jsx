@@ -27,7 +27,7 @@ export default function ManualAttendance({
       lateMinutes: 0
     } : {})
   }));
-  return <Modal title="Manual attendance entry / correction" onClose={onClose}>{error && <ErrorBox error={error} />}<p className="text-muted">HR corrections retain existing selfies and timestamps. A reason is recorded in the audit log.</p><form onSubmit={async event => {
+  return <Modal title="Manual attendance entry / correction" onClose={onClose}>{error && <ErrorBox error={error} />}<p className="text-muted">HR corrections retain existing GPS records and timestamps. A reason is recorded in the audit log.</p><form onSubmit={async event => {
       event.preventDefault();
       setBusy(true);
       setError(null);

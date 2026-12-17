@@ -24,7 +24,7 @@ function GenericRecordForm({
     } = useApp(),
     manager = canManage(module);
   const candidateFields = record && !manager ? m.fields.filter(f => (['tasks', 'video-projects'].includes(module) ? module === 'video-projects' ? [...videoEditorFields, ...((record?.createdBy?._id || record?.createdBy) === user._id ? ['title', 'description', 'clientName', 'assignedDate'] : [])] : ['status', 'progress'] : m.fields.map(x => x.key).filter(k => !['assignedTo', 'client', 'project', 'account', 'page', 'team', 'escalatedTo', 'editorialNotes'].includes(k))).includes(f.key)) : m.fields.filter(f => manager || !['assignedTo', 'team', 'escalatedTo', 'editorialNotes'].includes(f.key));
-  const fields = module === 'video-projects' && !manager ? candidateFields.filter(field => !['qualityRating', 'reviewComments'].includes(field.key)) : module === 'social-accounts' ? candidateFields.filter(field => field.key !== 'assignedTo') : module === 'video-logs' && !manager ? candidateFields.filter(field => field.key !== 'qualityRating') : candidateFields;
+  const fields = module === 'video-projects' && !manager ? candidateFields.filter(field => !['qualityRating', 'reviewComments'].includes(field.key)) : module === 'social-accounts' ? candidateFields.filter(field => user.role === 'Super Admin' && !record || field.key !== 'assignedTo') : module === 'video-logs' && !manager ? candidateFields.filter(field => field.key !== 'qualityRating') : candidateFields;
   const [form, setForm] = useState(() => Object.fromEntries(fields.map(f => [f.key, record?.data?.[f.key] ?? (f.type === 'socialchannels' ? {} : f.type === 'checkbox' ? false : f.type === 'multirelation' ? [] : f.type === 'select' ? f.options[0] : f.type === 'number' ? 0 : '')]))),
     [options, setOptions] = useState({}),
     [error, setError] = useState(null),
@@ -35,7 +35,7 @@ function GenericRecordForm({
       const entries = await Promise.all(fields.filter(f => ['relation', 'multirelation'].includes(f.type)).map(async f => {
         if (f.relation !== 'employees' && !canRead(f.relation)) return [f.key, []];
         const data = await api(f.relation === 'employees' ? '/employees/options' : `/records/${f.relation}?limit=100`);
-        return [f.key, Array.isArray(data) ? data : data.rows];
+        return [f.key, module === 'social-accounts' && f.key === 'assignedTo' ? data.filter(person => ['Media Person', 'Social Media Handler'].includes(person.role)) : Array.isArray(data) ? data : data.rows];
       }));
       if (active) setOptions(Object.fromEntries(entries));
     }

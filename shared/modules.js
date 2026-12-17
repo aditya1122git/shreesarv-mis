@@ -89,7 +89,7 @@ export const modules = {
     singular: 'Daily social metric',
     icon: 'chart-line',
     group: 'Media studio',
-    fields: [title('Account name'), platform(), employee(), date('entryDate', 'Entry date'), ...['posts', 'followers', 'likes', 'comments', 'shares', 'reach', 'impressions'].map(k => num(k, k[0].toUpperCase() + k.slice(1)))]
+    fields: [title('Account name'), platform(), employee(), date('entryDate', 'Entry date'), ...['posts', 'followers', 'likes', 'comments', 'shares', 'reach'].map(k => num(k, k[0].toUpperCase() + k.slice(1)))]
   },
   'video-projects': {
     label: 'Video production',
@@ -197,7 +197,7 @@ modules['facebook-pages'].fields.push(f('category', 'Page category'), num('follo
 }));
 modules['social-posts'].fields.push(f('activityType', 'Content type', 'select', {
   options: ['post', 'reel', 'story', 'video', 'carousel', 'live']
-}), f('scheduledTime', 'Publish time (IST)', 'time'), ...['likes', 'comments', 'shares', 'reach', 'impressions'].map(k => num(k, k[0].toUpperCase() + k.slice(1))));
+}), f('scheduledTime', 'Publish time (IST)', 'time'), ...['likes', 'comments', 'shares', 'reach'].map(k => num(k, k[0].toUpperCase() + k.slice(1))));
 modules['social-posts'].fields.find(field => field.key === 'status').options.push('submitted', 'under_review', 'approved', 'rejected');
 modules['social-metrics'].fields.push(num('engagements', 'Engagements'), f('account', 'Saved account', 'relation', {
   relation: 'social-accounts'

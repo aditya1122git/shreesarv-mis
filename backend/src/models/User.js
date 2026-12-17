@@ -28,6 +28,17 @@ export const User = mongoose.model('User', new Schema({
     type: [String],
     default: []
   },
+  attendanceMode: {
+    type: String,
+    enum: ['office', 'anywhere'],
+    default: 'office'
+  },
+  attendanceRadius: {
+    type: Number,
+    min: 0.01,
+    max: 100000,
+    default: 20
+  },
   department: String,
   designation: String,
   phone: String,

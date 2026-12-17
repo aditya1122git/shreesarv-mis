@@ -26,7 +26,9 @@ export const employeeSchema = z.object({
   joiningDate: date.optional(),
   salary: z.coerce.number().min(0).optional().default(0),
   status: z.enum(['active', 'on_leave', 'probation', 'archived', 'terminated']).optional().default('active'),
-  socialAccounts: z.array(employeeSocialAccountSchema).max(30).optional(),
+  attendanceMode: z.enum(['office','anywhere']).optional(),
+  attendanceRadius: z.number().min(0.01).max(100000).optional(),
+  socialAccounts: z.array(employeeSocialAccountSchema).optional(),
   password: password.optional()
 }).strict();
 export function parse(schema, body) {

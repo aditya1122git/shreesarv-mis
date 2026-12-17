@@ -12,7 +12,7 @@ export default function DeleteAttendance({
     [busy, setBusy] = useState(false);
   return <Modal title="Delete attendance record?" onClose={() => {
     if (!busy) onClose();
-  }}><p><strong>{record.employee?.name}</strong> - {record.employee?.employeeCode} - {record.date}</p><p>This permanently removes this attendance record and its saved check-in/out selfies.</p>{error && <ErrorBox error={error} />}<form onSubmit={async event => {
+  }}><p><strong>{record.employee?.name}</strong> - {record.employee?.employeeCode} - {record.date}</p><p>This permanently removes this attendance record.</p>{error && <ErrorBox error={error} />}<form onSubmit={async event => {
       event.preventDefault();
       if (busy) return;
       setBusy(true);

@@ -1,3 +1,4 @@
+import { OfficeLocation, validateAttendanceGps } from '../utils/geofence.js';
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
@@ -5,7 +6,7 @@ import { Attendance, Leave, User, Notification, Audit } from '../models/index.js
 import { fail, validId, audit, today } from '../utils/helpers.js';
 import { isAdmin, isHR } from '../middleware/authorization.js';
 import { parse, date } from '../utils/validation.js';
-import { saveFile, sendPrivateImage, removePrivateFile } from '../utils/files.js';
+import { removePrivateFile } from '../utils/files.js';
 import { exportRows } from '../utils/reports.js';
 const personnel = req => isHR(req.user) ? {} : {
   employee: req.user._id
@@ -37,15 +38,7 @@ export const checkIn = async (req, res) => {
   });
   if (existing?.deleting) throw fail(409, 'This attendance record is being deleted. Try again after deletion finishes.');
   if (existing?.checkIn) throw fail(409, 'You have already checked in today.');
-  const data = parse(z.object({
-    latitude: z.coerce.number().min(-90).max(90).optional(),
-    longitude: z.coerce.number().min(-180).max(180).optional(),
-    accuracy: z.coerce.number().nonnegative().optional(),
-    device: z.string().max(300).optional()
-  }), req.body);
-  const file = saveFile(req.file, {
-    photo: true
-  });
+  const data = await validateAttendanceGps(req);
   const now = new Date(),
     parts = new Intl.DateTimeFormat('en-GB', {
       timeZone: 'Asia/Kolkata',
@@ -60,7 +53,7 @@ export const checkIn = async (req, res) => {
     checkIn: now,
     status: late > 0 ? 'late' : 'present',
     lateMinutes: late,
-    inPhoto: file.file,
+    gpsCheckIn: data,
     location: {
       latitude: data.latitude,
       longitude: data.longitude,
@@ -80,7 +73,6 @@ export const checkIn = async (req, res) => {
     returnDocument: 'after'
   }) : await Attendance.create(entry);
   if (!row) {
-    await removePrivateFile(file.file);
     throw fail(409, 'Check-in could not be saved. The attendance record changed.');
   }
   await audit(req, 'Checked in', 'attendance', row._id);
@@ -99,10 +91,8 @@ export const checkOut = async (req, res) => {
     checkOut: null
   });
   if (!existing) throw fail(409, 'Check in first, or you have already checked out.');
-  const file = saveFile(req.file, {
-      photo: true
-    }),
-    now = new Date();
+  const gps = await validateAttendanceGps(req);
+  const now = new Date();
   const row = await Attendance.findOneAndUpdate({
     _id: existing._id,
     deleting: {
@@ -112,29 +102,17 @@ export const checkOut = async (req, res) => {
   }, {
     $set: {
       checkOut: now,
-      outPhoto: file.file,
+      gpsCheckOut: gps,
       hours: Math.round((now - existing.checkIn) / 3600000 * 100) / 100
     }
   }, {
     returnDocument: 'after'
   });
   if (!row) {
-    await removePrivateFile(file.file);
     throw fail(409, 'Checkout could not be saved. The attendance record changed.');
   }
   await audit(req, 'Checked out', 'attendance', row._id);
   res.json(row);
-};
-export const downloadAttendancePhoto = async (req, res) => {
-  const row = await Attendance.findOne({
-    _id: validId(req.params.id),
-    ...personnel(req)
-  });
-  if (!row || !['in', 'out'].includes(req.params.kind)) throw fail(404, 'Photo not found.');
-  if (row.deleting) throw fail(410, 'This attendance photo is being deleted.');
-  return sendPrivateImage(res, req.params.kind === 'in' ? row.inPhoto : row.outPhoto, {
-    download: req.query.download === '1'
-  });
 };
 export const exportAttendanceReport = async (req, res) => {
   const rows = await Attendance.find(filters(req)).populate('employee', 'name employeeCode').sort({
@@ -353,7 +331,7 @@ export const deleteAttendance = async (req, res) => {
     }, {
       returnDocument: 'after',
       session
-    });
+    }).select('+inPhoto +outPhoto');
     if (!record) throw fail(404, 'Attendance record not found.');
     await Audit.create([{
       actor: req.user._id,
@@ -367,7 +345,7 @@ export const deleteAttendance = async (req, res) => {
     });
   });
   try {
-    await Promise.all([...new Set([record.inPhoto, record.outPhoto].filter(Boolean))].map(removePrivateFile));
+    await Promise.all([...new Set([record.get('inPhoto'), record.get('outPhoto')].filter(Boolean))].map(removePrivateFile));
   } catch {
     throw fail(503, 'Selfie cleanup could not finish. Retry this deletion to complete it.');
   }
@@ -382,7 +360,7 @@ export const deleteAttendance = async (req, res) => {
     await Audit.create([{
       actor: req.user._id,
       name: req.user.name,
-      action: 'Deleted attendance and saved selfies',
+      action: 'Deleted attendance record',
       module: 'attendance',
       recordId: id,
       ip: req.ip
@@ -391,6 +369,65 @@ export const deleteAttendance = async (req, res) => {
     });
   });
   res.json({
-    message: 'Attendance record and its saved selfies were deleted.'
+    message: 'Attendance record deleted.'
   });
 };
+export async function getLocationPolicy(req, res) {
+  const office = await OfficeLocation.findById('office').lean();
+  const users = isAdmin(req.user) ? await User.find({
+    status: {
+      $nin: ['archived', 'terminated']
+    }
+  }).select('name employeeCode role attendanceMode attendanceRadius').sort({
+    employeeCode: 1
+  }) : undefined;
+  res.json({
+    office,
+    mode: req.user.attendanceMode || 'office',
+    radius: req.user.attendanceRadius ?? 20,
+    users
+  });
+}
+export async function saveOfficeLocation(req, res) {
+  if (!isAdmin(req.user)) throw fail(403, 'Only Super Admin can set office location.');
+  const body = parse(z.object({
+    latitude: z.number().min(-90).max(90),
+    longitude: z.number().min(-180).max(180),
+    name: z.string().trim().min(1).max(150)
+  }).strict(), req.body);
+  const office = await OfficeLocation.findByIdAndUpdate('office', {
+    $set: {
+      ...body,
+      updatedBy: req.user._id
+    }
+  }, {
+    upsert: true,
+    returnDocument: 'after',
+    runValidators: true
+  });
+  await audit(req, 'Updated office GPS location', 'attendance', office._id);
+  res.json(office);
+}
+export async function saveUserRadius(req, res) {
+  if (!isAdmin(req.user)) throw fail(403, 'Only Super Admin can change attendance radius.');
+  const body = parse(z.object({
+    mode: z.enum(['office', 'anywhere']),
+    radius: z.number().positive().max(100000)
+  }).strict(), req.body);
+  const user = await User.findByIdAndUpdate(validId(req.params.id), {
+    $set: {
+      attendanceMode: body.mode,
+      attendanceRadius: body.radius
+    }
+  }, {
+    returnDocument: 'after',
+    runValidators: true
+  });
+  if (!user) throw fail(404, 'Employee not found.');
+  await audit(req, 'Updated attendance location permission', 'attendance', user._id);
+  res.json({
+    message: 'Attendance location access saved.'
+  });
+}
+
+export const checkAttendanceLocation = async (req,res) => res.json(await validateAttendanceGps(req));

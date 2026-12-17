@@ -48,6 +48,7 @@ export const listEmployees = async (req, res) => {
 export const createEmployee = async (req, res) => {
   if (!isHR(req.user)) throw fail(403, 'Only HR and Super Admin can create employees.');
   const data = parse(employeeSchema, req.body);
+  if (!isAdmin(req.user) && ('attendanceMode' in data || 'attendanceRadius' in data)) throw fail(403,'Only Super Admin can set attendance location access.');
   if (!data.password) throw fail(400, 'An initial password of at least 8 characters with uppercase, lowercase, number and special character is required.');
   if (!(await Role.exists({
     name: data.role
@@ -85,6 +86,7 @@ export const updateEmployee = async (req, res) => {
   }).extend({
     employeeCode: employeeCodeSchema.optional()
   }).partial(), req.body);
+  if (!isAdmin(req.user) && ('attendanceMode' in data || 'attendanceRadius' in data)) throw fail(403,'Only Super Admin can set attendance location access.');
   if (!isAdmin(req.user) && (data.employeeCode && data.employeeCode !== user.employeeCode || data.email && data.email !== user.email)) throw fail(403, 'Only Super Admin can update employee IDs or email addresses.');
   if (!isAdmin(req.user) && (data.role || user.role === 'Super Admin')) throw fail(403, 'Only Super Admin can change roles or administrator accounts.');
   if (data.role && !(await Role.exists({
@@ -208,6 +210,7 @@ export const createEmployeeBatch = async (req, res) => {
   for (const employee of data.employees) {
     if (!employee.password) throw fail(400, 'Each employee needs an initial password.');
     if (!roles.includes(employee.role)) throw fail(400, 'Choose a valid role for every employee.');
+    if (!isAdmin(req.user) && ('attendanceMode' in employee || 'attendanceRadius' in employee)) throw fail(403,'Only Super Admin can set attendance location access.');
     if (!isAdmin(req.user) && employee.role !== 'Employee') throw fail(403, 'Only Super Admin can assign privileged roles.');
     if (employee.socialAccounts?.length && !employeeSocialRoles.includes(employee.role)) throw fail(400, 'Employee profile social accounts apply only to Media Person and Social Media Handler roles.');
     if (employee.socialAccounts?.some(account => account._id)) throw fail(400, 'New employees cannot take over existing social accounts.');

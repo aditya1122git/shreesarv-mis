@@ -34,7 +34,7 @@ export async function assignedMetricAccounts(req) {
     match: activeUser
   }).sort({
     title: 1
-  }).limit(5000).lean();
+  }).lean();
   const teamIds = [...new Set(records.flatMap(record => record.data.team || []))];
   const teamUsers = teamIds.length ? await User.find({
     _id: {

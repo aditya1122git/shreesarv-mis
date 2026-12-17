@@ -44,3 +44,19 @@ export async function captureSelfie(video, {
   if (!blob || !blob.size) throw new Error('The selfie could not be captured. Please retry.');
   return blob;
 }
+export function currentGps({secureContext=globalThis.isSecureContext,geolocation=globalThis.navigator?.geolocation}={}) {
+  return new Promise((resolve, reject) => {
+    if (!secureContext) return reject(Error('Camera and GPS require HTTPS or localhost. Open the MIS through your HTTPS domain.'));
+    if (!geolocation) return reject(Error('GPS is unavailable in this browser.'));
+    geolocation.getCurrentPosition(position => resolve({
+      latitude: position.coords.latitude,
+      longitude: position.coords.longitude,
+      accuracy: position.coords.accuracy,
+      timestamp: position.timestamp
+    }), error => reject(Error(error.code === 1 ? 'Allow location permission to mark attendance.' : error.code === 3 ? 'GPS timed out. Retry outdoors with Location enabled.' : 'Unable to locate you. Turn on device Location and retry.')), {
+      enableHighAccuracy: true,
+      maximumAge: 0,
+      timeout: 20000
+    });
+  });
+}

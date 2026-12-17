@@ -42,6 +42,7 @@ const {
 beforeEach(async () => {
   for (const limiter of [loginLimit, captchaLimit, apiLimit, attendanceDeleteLimit]) for (const key of ['::ffff:127.0.0.1', '127.0.0.1', '::1']) await limiter.resetKey(key);
 });
+const gps = (extra={}) => ({latitude:25.6,longitude:85.1,accuracy:3,timestamp:Date.now(),...extra});
 let mongo, app, admin, worker, other, monitor, employee, peer;
 async function challenge(agent, headers = {}) {
   // Deterministic randomness in tests only; the real API never exposes its answer.
@@ -90,6 +91,8 @@ before(async () => {
     }],
     credentialsFile: null
   });
+  const {OfficeLocation}=await import('../src/utils/geofence.js');
+  await OfficeLocation.create({_id:'office',latitude:25.6,longitude:85.1,name:'Integration office'});
   app = createApp();
   admin = request.agent(app);
   await signIn(admin, {
@@ -241,13 +244,13 @@ test('Authentication, employee counter, role isolation and private attendance', 
   await monitor.get('/api/attendance').expect(403);
   await worker.post('/api/attendance/check-in').attach('file', Buffer.from('MZnotajpeg'), 'fake.jpg').expect(400);
   const jpg = Buffer.from([255, 216, 255, 224, 0, 16, 74, 70, 73, 70, 255, 217]);
-  const attendance = (await worker.post('/api/attendance/check-in').attach('file', jpg, 'selfie.jpg').expect(201)).body;
-  await worker.post('/api/attendance/check-in').attach('file', jpg, 'selfie.jpg').expect(409);
+  const attendance = (await worker.post('/api/attendance/check-in').send(gps()).expect(201)).body;
+  await worker.post('/api/attendance/check-in').send(gps()).expect(409);
   await other.get(`/api/attendance/${attendance._id}/photo/in`).expect(404);
   await request(app).get(`/api/attendance/${attendance._id}/photo/in`).expect(401);
-  await admin.get(`/api/attendance/${attendance._id}/photo/in`).expect(200);
-  await worker.post('/api/attendance/check-out').attach('file', jpg, 'selfie.jpg').expect(200);
-  await worker.post('/api/attendance/check-out').attach('file', jpg, 'selfie.jpg').expect(409);
+  await admin.get(`/api/attendance/${attendance._id}/photo/in`).expect(404);
+  await worker.post('/api/attendance/check-out').send(gps()).expect(200);
+  await worker.post('/api/attendance/check-out').send(gps()).expect(409);
 });
 test('Leave approvals deduct once and retain balance on replay', async () => {
   const leave = (await worker.post('/api/attendance/leaves').send({
@@ -335,11 +338,12 @@ test('Role configuration and revoked sessions', async () => {
   assert.ok((await Record.countDocuments()) > 0);
 });
 test('Cross-module codes, project milestones, report periods and broadcasts', async () => {
+  const mediaOwner=(await admin.post('/api/employees').send({name:'Cross Module Handler',email:'cross.module.handler@integration.test',role:'Social Media Handler',password:'CrossModule@Test123'}).expect(201)).body;
   const social = (await admin.post('/api/records/social-accounts').send({
     title: 'Company Instagram',
     platform: 'Instagram',
     status: 'active',
-    assignedTo: peer._id
+    assignedTo: mediaOwner._id
   }).expect(201)).body;
   const post = (await admin.post('/api/records/social-posts').send({
     title: 'Launch story',
@@ -347,7 +351,7 @@ test('Cross-module codes, project milestones, report periods and broadcasts', as
     status: 'scheduled',
     account: social._id,
     scheduledDate: today(),
-    assignedTo: peer._id
+    assignedTo: mediaOwner._id
   }).expect(201)).body;
   assert.notEqual(social.code, post.code);
   assert.equal((await other.get('/api/records/social-posts').expect(403)).status, 403);
@@ -596,7 +600,7 @@ test('Batch employee IDs reject duplicates and enforce HR role boundaries', asyn
     employees: [make('Forbidden Employee', 'forbidden.employee@integration.test')]
   }).expect(403);
 });
-test('HR manual attendance keeps photos and is audited; worker cannot change it', async () => {
+test('HR manual attendance keeps GPS and is audited; worker cannot change it', async () => {
   const record = await mongoose.model('Attendance').findOne({
     employee: employee._id,
     date: today()
@@ -613,7 +617,7 @@ test('HR manual attendance keeps photos and is audited; worker cannot change it'
   const saved = (await admin.post('/api/attendance/manual').send(entry).expect(200)).body;
   assert.equal(saved.manual, true);
   assert.equal(saved.hours, 8);
-  assert.equal(saved.inPhoto, record.inPhoto);
+  assert.deepEqual(saved.gpsCheckIn, record.gpsCheckIn);
   assert.ok(await mongoose.model('Audit').exists({
     module: 'attendance',
     action: /Recorded manual attendance/
@@ -679,7 +683,7 @@ test('Social accounts, team-assigned Pages and analytics retain role isolation',
     username: 'page.account',
     url: 'https://facebook.com/page.account',
     reach: 123,
-    impressions: 300,
+
     followers: 110,
     description: 'Daily campaign results'
   }).expect(201);
@@ -689,11 +693,11 @@ test('Social accounts, team-assigned Pages and analytics retain role isolation',
     page: page._id,
     entryDate: today(),
     reach: 50,
-    impressions: 90
+
   }).expect(201);
   const summary = (await a.get('/api/records/social-metrics/summary?from=' + today() + '&to=' + today())).body;
   assert.equal(summary.totals.reach, 123);
-  assert.equal(summary.totals.impressions, 300);
+  assert.equal(summary.totals.impressions, undefined);
   assert.equal(summary.totals.followers, 110);
   assert.equal((await c.get('/api/records/social-metrics/summary')).body.total, 0);
   await a.post('/api/records/social-posts').send({
@@ -839,16 +843,11 @@ test('A manual absence does not block a later camera check-in or permit checkout
     notes: 'Initial attendance placeholder'
   }).expect(200);
   const image = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(24)]);
-  await other.post('/api/attendance/check-out').attach('file', image, {
-    filename: 'selfie.png',
-    contentType: 'image/png'
-  }).expect(409);
-  const row = (await other.post('/api/attendance/check-in').attach('file', image, {
-    filename: 'selfie.png',
-    contentType: 'image/png'
-  }).expect(201)).body;
+  await other.post('/api/attendance/check-out').send(gps()).expect(409);
+  const row = (await other.post('/api/attendance/check-in').send(gps()).expect(201)).body;
   assert.ok(row.checkIn);
-  assert.ok(row.inPhoto);
+  assert.ok(row.gpsCheckIn);
+  assert.equal(row.inPhoto,undefined);
   assert.equal(row.notes, 'Initial attendance placeholder');
   assert.equal(await mongoose.model('Attendance').countDocuments({
     employee: peer._id,
@@ -918,17 +917,16 @@ test('Employee profile social fields are restricted to Media Person and Social M
 });
 
 
-test('Attendance selfies are private inline previews unless download is explicitly requested',async()=>{
- const {saveFile}=await import('../src/utils/files.js');
- const bytes=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),Buffer.alloc(24)]);
- const image=saveFile({buffer:bytes,size:bytes.length,originalname:'selfie.png'},{photo:true});
- const row=await mongoose.model('Attendance').create({employee:employee._id,date:'2026-02-02',inPhoto:image.file});
- const viewed=await worker.get('/api/attendance/'+row._id+'/photo/in').expect(200).expect('Content-Type',/image\/png/);
- assert.match(viewed.headers['content-disposition'],/^inline/);assert.match(viewed.headers['cache-control'],/private.*no-store/);
- const downloaded=await admin.get('/api/attendance/'+row._id+'/photo/in?download=1').expect(200);
- assert.match(downloaded.headers['content-disposition'],/^attachment/);
- await other.get('/api/attendance/'+row._id+'/photo/in').expect(404);
- await request(app).get('/api/attendance/'+row._id+'/photo/in').expect(401);
+test('Attendance never accepts image uploads and removed selfie endpoints are unavailable',async()=>{
+ const person=(await admin.post('/api/employees').send({name:'GPS Preview Employee',email:'gps.preview@integration.test',role:'Employee',password:'GpsPreview@Test123'}).expect(201)).body;
+ const actor=request.agent(app);await signIn(actor,{identifier:person.employeeCode,password:'GpsPreview@Test123'});
+ const before=fs.readdirSync(tmp).sort();
+ await actor.post('/api/attendance/check-in').send({...gps(),file:'data:image/jpeg;base64,abc'}).expect(400);
+ await actor.post('/api/attendance/check-in').attach('file',Buffer.from('fake image'),'selfie.jpg').expect(400);
+ const row=(await actor.post('/api/attendance/check-in').send(gps()).expect(201)).body;
+ assert.equal(row.inPhoto,undefined);assert.equal(row.outPhoto,undefined);assert.equal(row.gpsCheckIn.distance,0);assert.deepEqual(fs.readdirSync(tmp).sort(),before);
+ await actor.get('/api/attendance/'+row._id+'/photo/in').expect(404);
+ await admin.get('/api/attendance/'+row._id+'/photo/in?download=1').expect(404);
 });
 
 test('Only Super Admin with a correct password can delete attendance and both saved selfies',async()=>{
@@ -946,7 +944,7 @@ test('Only Super Admin with a correct password can delete attendance and both sa
  assert.equal(await mongoose.model('Attendance').exists({_id:row._id}),null);
  assert.equal(fs.existsSync(path.join(tmp,inPhoto)),false);assert.equal(fs.existsSync(path.join(tmp,outPhoto)),false);
  await admin.get(endpoint+'/photo/in').expect(404);
- const log=await mongoose.model('Audit').findOne({recordId:String(row._id),action:'Deleted attendance and saved selfies'}).lean();assert.ok(log);assert.ok(!JSON.stringify(log).includes(adminPassword));
+ const log=await mongoose.model('Audit').findOne({recordId:String(row._id),action:'Deleted attendance record'}).lean();assert.ok(log);assert.ok(!JSON.stringify(log).includes(adminPassword));
  await admin.delete(endpoint).send({password:adminPassword}).expect(404);
 });
 
@@ -958,7 +956,7 @@ test('Failed photo cleanup keeps attendance locked and permits a safe deletion r
  const unlink=mock.method(fs.promises,'unlink',async()=>{throw Object.assign(new Error('File busy'),{code:'EACCES'});});
  try{await admin.delete('/api/attendance/'+row._id).send({password:adminPassword}).expect(503);}finally{unlink.mock.restore();}
  assert.equal((await mongoose.model('Attendance').findById(row._id)).deleting,true);
- await worker.get('/api/attendance/'+row._id+'/photo/in').expect(410);
+ await worker.get('/api/attendance/'+row._id+'/photo/in').expect(404);
  await admin.post('/api/attendance/manual').send({employee:employee._id,date:'2026-02-04',status:'present',hours:8,lateMinutes:0,notes:'Should not overwrite a deleting row'}).expect(409);
  await admin.delete('/api/attendance/'+row._id).send({password:adminPassword}).expect(200);
  assert.equal(fs.existsSync(path.join(tmp,photo)),false);
@@ -1009,7 +1007,7 @@ test('Account dropdown includes team-assigned Pages and more than one legacy pag
 test('Daily data options work with metrics-only permissions while preserving assignment isolation',async()=>{
  await mongoose.model('Role').create({name:'Metrics Reporter',read:['social-metrics'],write:['social-metrics'],manage:[]});
  const user=(await admin.post('/api/employees').send({name:'Metrics Only Employee',email:'metrics.only@integration.test',role:'Metrics Reporter',password:'MetricsOnly@Test123'}).expect(201)).body;
- const account=(await admin.post('/api/records/social-accounts').send({title:'Metrics only X account',platform:'X',username:'metrics_only',assignedTo:user._id,status:'active'}).expect(201)).body;
+ const account=await Record.create({module:'social-accounts',code:'LEGACY-METRICS-ONLY',title:'Metrics only X account',assignedTo:user._id,createdBy:user._id,data:{title:'Metrics only X account',platform:'X',username:'metrics_only',status:'active'}});
  const actor=request.agent(app);await signIn(actor,{identifier:user.employeeCode,password:'MetricsOnly@Test123'});
  await actor.get('/api/records/social-accounts').expect(403);
  const options=(await actor.get('/api/records/social-metrics/accounts').expect(200)).body;
@@ -1182,7 +1180,7 @@ test('Deploy 4 bulk social/Page data is atomic and keeps X views, quotes and rep
  const person=(await admin.post('/api/employees').send({name:'Reference Four Handler',email:'reference.four.handler@integration.test',role:'Social Media Handler',password:'ReferenceFour@Test123',socialAccounts:[{platform:'X',username:'reference.four.x',url:'https://x.com/reference.four.x'}]}).expect(201)).body;
  const actor=request.agent(app);await signIn(actor,{identifier:person.employeeCode,password:'ReferenceFour@Test123'});
  const page=(await admin.post('/api/records/facebook-pages').send({title:'Extended Page',pageId:'12345678',username:'extended.page',status:'active',assignedTo:person._id,location:'Patna',websiteUrl:'https://example.com',contactEmail:'page@example.com',contactPhone:'1234567890',language:'English',engagementRate:5.5,verified:true,bio:'Page description'}).expect(201)).body;
- const batch=(await actor.post('/api/records/social-metrics/bulk').send({entryDate:today(),entries:[{account:person.socialAccounts[0]._id,posts:2,views:150,quotes:4,reposts:8,reach:20,impressions:50},{page:page._id,posts:1,shares:5,reach:200,followers:99}]}).expect(201)).body;
+ const batch=(await actor.post('/api/records/social-metrics/bulk').send({entryDate:today(),entries:[{account:person.socialAccounts[0]._id,posts:2,views:150,quotes:4,reposts:8,reach:20},{page:page._id,posts:1,shares:5,reach:200,followers:99}]}).expect(201)).body;
  assert.equal(batch.created,2);assert.equal(batch.rows[0].data.platform,'X');assert.equal(batch.rows[1].data.url,'https://www.facebook.com/extended.page');
  const summary=(await actor.get('/api/records/social-metrics/summary').expect(200)).body;assert.equal(summary.totals.views,150);assert.equal(summary.totals.quotes,4);assert.equal(summary.totals.reposts,8);assert.equal(summary.daily.find(row=>row._id.platform==='X').views,150);
  const before=await Record.countDocuments({module:'social-metrics',assignedTo:person._id});
@@ -1205,4 +1203,86 @@ test('Deploy 4 media topics and platform coverage remain structured, validated a
  assert.equal((await actor.get('/api/records/media-reports?coveragePlatform=X').expect(200)).body.total,1);
  assert.equal((await actor.get('/api/records/media-reports?coveragePlatform=Facebook').expect(200)).body.total,0);
  await actor.get('/api/records/media-reports/export/excel').expect(200);
+});
+
+
+test('GPS geofencing checks radius, accuracy, freshness and Super Admin-only policy updates',async()=>{
+ const {haversine}=await import('../src/utils/geofence.js');
+ assert.equal(haversine({latitude:0,longitude:0},{latitude:0,longitude:0}),0);
+ assert.ok(Math.abs(haversine({latitude:0,longitude:0},{latitude:0,longitude:1})-111194.93)<1);
+ assert.ok(Number.isFinite(haversine({latitude:0,longitude:0},{latitude:0,longitude:180})));
+ const person=(await admin.post('/api/employees').send({name:'GPS Radius Employee',email:'gps.radius@integration.test',role:'Employee',password:'GpsRadius@Test123'}).expect(201)).body;
+ const actor=request.agent(app);await signIn(actor,{identifier:person.employeeCode,password:'GpsRadius@Test123'});
+ await actor.put('/api/attendance/office-location').send({latitude:0,longitude:0,name:'Unauthorized'}).expect(403);
+ await actor.put('/api/attendance/location-policy/'+person._id).send({mode:'anywhere',radius:10}).expect(403);
+ const policy=(await actor.get('/api/attendance/location-policy').expect(200)).body;assert.equal(policy.users,undefined);
+ await admin.put('/api/attendance/location-policy/'+person._id).send({mode:'office',radius:10}).expect(200);
+ await actor.post('/api/attendance/check-in').send({}).expect(400);
+ await actor.post('/api/attendance/check-in').send(gps({latitude:91})).expect(400);
+ await actor.post('/api/attendance/check-in').send(gps({timestamp:Date.now()-180000})).expect(400);
+ const lowPrecision=(await actor.post('/api/attendance/location-check').send(gps({accuracy:64})).expect(200)).body;assert.equal(lowPrecision.distance,0);assert.equal(lowPrecision.accuracy,64);
+ await actor.post('/api/attendance/location-check').send(gps({latitude:25.61,accuracy:5000})).expect(403);
+ await actor.post('/api/attendance/check-in').send(gps({latitude:25.61})).expect(403);
+ await actor.post('/api/attendance/location-check').send(gps({latitude:25.61})).expect(403);
+ await actor.post('/api/attendance/location-check').send({}).expect(400);
+ const checked=(await actor.post('/api/attendance/location-check').send(gps()).expect(200)).body;assert.equal(checked.distance,0);assert.equal(checked.radius,10);
+ assert.equal(await mongoose.model('Attendance').countDocuments({employee:person._id}),0);
+ const row=(await actor.post('/api/attendance/check-in').send(gps({latitude:25.60004,accuracy:64})).expect(201)).body;
+ assert.ok(row.gpsCheckIn.distance>4&&row.gpsCheckIn.distance<5);assert.equal(row.gpsCheckIn.radius,10);assert.equal(row.gpsCheckIn.accuracy,64);
+ await actor.post('/api/attendance/check-out').send(gps({latitude:25.61})).expect(403);
+ await admin.put('/api/attendance/location-policy/'+person._id).send({mode:'anywhere',radius:10}).expect(200);
+ const out=(await actor.post('/api/attendance/check-out').send(gps({latitude:28.6,longitude:77.2,accuracy:100})).expect(200)).body;
+ assert.equal(out.gpsCheckOut.mode,'anywhere');assert.ok(out.gpsCheckOut.distance>100000);
+ await admin.put('/api/attendance/location-policy/'+person._id).send({mode:'office',radius:0}).expect(400);
+ const {OfficeLocation}=await import('../src/utils/geofence.js');const office=await OfficeLocation.findByIdAndDelete('office');
+ const second=(await admin.post('/api/employees').send({name:'GPS Setup Employee',email:'gps.setup@integration.test',role:'Employee',password:'GpsSetup@Test123'}).expect(201)).body;
+ const secondActor=request.agent(app);await signIn(secondActor,{identifier:second.employeeCode,password:'GpsSetup@Test123'});
+ await secondActor.post('/api/attendance/check-in').send(gps()).expect(409);
+ await admin.put('/api/attendance/location-policy/'+second._id).send({mode:'anywhere',radius:20}).expect(200);
+ await secondActor.post('/api/attendance/check-in').send(gps()).expect(201);
+ await admin.put('/api/attendance/office-location').send({latitude:office.latitude,longitude:office.longitude,name:office.name}).expect(200);
+});
+
+test('Social roles can add unlimited own accounts and Super Admin can add for either role',async()=>{
+ const {employeeSchema}=await import('../src/utils/validation.js');const {socialProfileUrl}=await import('../../shared/modules.js');
+ const accounts=Array.from({length:31},(_,i)=>({platform:'Instagram',title:'Profile '+i,username:'unlimited.'+i,url:'https://instagram.com/unlimited.'+i}));
+ assert.ok(employeeSchema.safeParse({name:'No Account Cap',email:'no.cap@test.dev',role:'Media Person',socialAccounts:accounts}).success);
+ const many=(await admin.post('/api/employees').send({name:'No Account Cap',email:'no.cap@test.dev',role:'Media Person',password:'NoAccountCap@Test123',socialAccounts:accounts}).expect(201)).body;assert.equal(many.socialAccounts.length,31);
+ for(const role of ['Media Person','Social Media Handler']){
+  const tag=role==='Media Person'?'media':'handler';
+  const person=(await admin.post('/api/employees').send({name:'Self Social '+tag,email:'self.social.'+tag+'@integration.test',role,password:'SelfSocial@Test123'}).expect(201)).body;
+  const actor=request.agent(app);await signIn(actor,{identifier:person.employeeCode,password:'SelfSocial@Test123'});
+  const account=(await actor.post('/api/records/social-accounts').send({title:'Own '+tag,platform:'X',username:'own.'+tag,url:'https://x.com/own.'+tag,status:'active'}).expect(201)).body;
+  assert.equal(account.assignedTo,person._id);
+  await actor.post('/api/records/social-accounts').send({title:'Cannot assign',platform:'X',status:'active',assignedTo:employee._id}).expect(403);
+  const managed=(await admin.post('/api/records/social-accounts').send({title:'Admin added '+tag,platform:'Instagram',username:'admin.'+tag,url:'https://instagram.com/admin.'+tag,assignedTo:person._id,status:'active'}).expect(201)).body;
+  assert.equal(managed.assignedTo,person._id);
+  const choices=(await actor.get('/api/records/social-metrics/accounts').expect(200)).body;assert.ok(choices.some(row=>row._id===account._id));assert.ok(choices.some(row=>row._id===managed._id));
+  const metric=(await actor.post('/api/records/social-metrics').send({account:account._id,posts:2,reposts:5,quotes:3,views:100}).expect(201)).body;assert.equal(metric.data.reposts,5);assert.equal(metric.data.quotes,3);
+  await actor.post('/api/records/social-metrics').send({account:account._id,impressions:100}).expect(400);
+  await worker.get('/api/records/social-accounts/'+account._id).expect(403);
+ }
+ await admin.post('/api/records/social-accounts').send({title:'Invalid owner',platform:'Facebook',status:'active',assignedTo:employee._id}).expect(400);
+});
+
+
+test('Super Admin sets attendance radius or Anywhere when creating and editing employees',async()=>{
+ const make=(tag,extra={})=>({name:'Radius '+tag,email:'radius.'+tag+'@integration.test',role:'Employee',password:'RadiusCreate@Test123',...extra});
+ const office=(await admin.post('/api/employees').send(make('office',{attendanceMode:'office',attendanceRadius:10})).expect(201)).body;
+ assert.equal(office.attendanceMode,'office');assert.equal(office.attendanceRadius,10);
+ const anywhere=(await admin.post('/api/employees').send(make('anywhere',{attendanceMode:'anywhere',attendanceRadius:20})).expect(201)).body;
+ assert.equal(anywhere.attendanceMode,'anywhere');
+ const updated=(await admin.patch('/api/employees/'+office._id).send({attendanceRadius:30}).expect(200)).body;assert.equal(updated.attendanceRadius,30);assert.equal(updated.attendanceMode,'office');
+ const unchanged=(await admin.patch('/api/employees/'+office._id).send({phone:'12345'}).expect(200)).body;assert.equal(unchanged.attendanceRadius,30);
+ await admin.post('/api/employees').send(make('invalid',{attendanceRadius:0})).expect(400);
+ await admin.patch('/api/employees/'+office._id).send({attendanceMode:'invalid'}).expect(400);
+ const manager=(await admin.post('/api/employees').send({name:'Radius HR',email:'radius.hr@integration.test',role:'HR Manager',password:'RadiusHR@Test123'}).expect(201)).body;
+ const hr=request.agent(app);await signIn(hr,{identifier:manager.employeeCode,password:'RadiusHR@Test123'});
+ await hr.post('/api/employees').send(make('hrblocked',{attendanceRadius:500})).expect(403);
+ await hr.patch('/api/employees/'+office._id).send({attendanceMode:'anywhere'}).expect(403);
+ await hr.post('/api/employees/bulk').send({employees:[make('bulkblocked',{attendanceMode:'anywhere'})]}).expect(403);
+ const defaults=(await hr.post('/api/employees').send(make('default')).expect(201)).body;assert.equal(defaults.attendanceMode,'office');assert.equal(defaults.attendanceRadius,20);
+ const actor=request.agent(app);await signIn(actor,{identifier:anywhere.employeeCode,password:'RadiusCreate@Test123'});
+ const policy=(await actor.get('/api/attendance/location-policy').expect(200)).body;assert.equal(policy.mode,'anywhere');
+ await actor.patch('/api/auth/profile').send({attendanceRadius:10000}).expect(400);
 });

@@ -125,7 +125,7 @@ export function Profile() {
           }}>{[['name', 'Full name', 'text'], ...(admin ? [['employeeCode', 'Employee ID', 'text'], ['email', 'Email address', 'email'], ['designation','Designation','text']] : []), ['phone', 'Phone number', 'tel'], ['address', 'Address', 'text']].map(([key, title, type]) => <div className="mb-3" key={key}><label className="form-label" htmlFor={'profile-' + key}>{title}</label><input className="form-control" id={'profile-' + key} type={type} value={form[key]} required={['name', 'email', 'employeeCode'].includes(key)} placeholder={key === 'employeeCode' ? 'EMP001' : undefined} maxLength={key === 'employeeCode' ? 12 : key === 'name' ? 120 : undefined} onChange={event => setForm({
                 ...form,
                 [key]: key === 'employeeCode' ? event.target.value.toUpperCase() : event.target.value
-              })} /></div>)}<button className="btn btn-primary" disabled={busy}>Save changes</button></form></section><MySocialAccounts employeeId={user._id} /></div></div>{passwordOpen && <UpdatePassword onClose={() => setPasswordOpen(false)} />}</>;
+              })} /></div>)}<button className="btn btn-primary" disabled={busy}>Save changes</button></form></section>{['Media Person','Social Media Handler'].includes(user.role) && <MySocialAccounts employeeId={user._id} />}</div></div>{passwordOpen && <UpdatePassword onClose={() => setPasswordOpen(false)} />}</>;
 }
 export function Notifications() {
   const {

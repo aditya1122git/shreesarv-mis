@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { Icon, ErrorBox } from './UI.jsx';
@@ -56,5 +57,5 @@ export function MySocialAccounts({
       active = false;
     };
   }, [employeeId]);
-  return <section className="panel form-panel mt-4"><h2>Assigned social profiles</h2>{error && <ErrorBox error={error} />}<SocialAccountLinks accounts={accounts} />{!accounts.length && !error && <p className="text-muted">Your administrator can add your Facebook, Instagram and X profiles from Employee Management.</p>}</section>;
+  return <section className="panel form-panel mt-4"><h2>Your social profiles</h2><Link className="btn btn-white btn-sm" to="/modules/social-accounts">Manage / Add social accounts</Link>{error && <ErrorBox error={error} />}<SocialAccountLinks accounts={accounts} />{!accounts.length && !error && <p className="text-muted">Your administrator can add your Facebook, Instagram and X profiles from Employee Management.</p>}</section>;
 }

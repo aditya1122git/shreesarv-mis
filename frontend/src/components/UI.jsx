@@ -30,7 +30,8 @@ export function Modal({
   title,
   children,
   onClose,
-  wide = false
+  wide = false,
+  className = ''
 }) {
   const ref = useRef(null), closeRef=useRef(onClose);
   closeRef.current=onClose;
@@ -64,7 +65,7 @@ export function Modal({
   }, []);
   return <div className="modal-shade" onMouseDown={e => {
     if (e.target === e.currentTarget) onClose();
-  }}><section className={`dialog ${wide ? 'dialog-wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}><div className="dialog-head"><h2>{title}</h2><button className="icon-btn" aria-label="Close dialog" onClick={onClose}><Icon name="xmark" /></button></div><div className="dialog-body">{children}</div></section></div>;
+  }}><section className={`dialog ${wide ? 'dialog-wide' : ''} ${className}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}><div className="dialog-head"><h2>{title}</h2><button className="icon-btn" aria-label="Close dialog" onClick={onClose}><Icon name="xmark" /></button></div><div className="dialog-body">{children}</div></section></div>;
 }
 export function PageHead({
   eyebrow,

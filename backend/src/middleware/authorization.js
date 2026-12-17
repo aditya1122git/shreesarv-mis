@@ -4,8 +4,8 @@ export const isAdmin = u => u.role === 'Super Admin';
 export const isHR = u => ['Super Admin', 'HR Manager'].includes(u.role);
 export const isMonitor = u => u.role === 'Administration';
 export const canManage = (u, module) => isAdmin(u) || u.access.manage.includes(module === 'video-logs' ? 'video-projects' : module);
-export const canRead = (u, module) => isAdmin(u) || u.access.read.includes(module === 'video-logs' ? 'video-projects' : module);
-export const canWrite = (u, module) => !isMonitor(u) && (isAdmin(u) || u.access.write.includes(module === 'video-logs' ? 'video-projects' : module));
+export const canRead = (u, module) => module === 'social-accounts' && ['Media Person', 'Social Media Handler'].includes(u.role) || isAdmin(u) || u.access.read.includes(module === 'video-logs' ? 'video-projects' : module);
+export const canWrite = (u, module) => !isMonitor(u) && (module === 'social-accounts' && ['Media Person', 'Social Media Handler'].includes(u.role) || isAdmin(u) || u.access.write.includes(module === 'video-logs' ? 'video-projects' : module));
 export function scope(user, module) {
   if (isAdmin(user) || canManage(user, module) || isMonitor(user) || module === 'announcements') return {};
   return {

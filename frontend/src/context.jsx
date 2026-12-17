@@ -14,8 +14,8 @@ export function AppProvider({
   const admin = user.role === 'Super Admin',
     monitor = user.role === 'Administration',
     hr = ['Super Admin', 'HR Manager'].includes(user.role);
-  const canRead = k => admin || user.access?.read?.includes(k === 'video-logs' ? 'video-projects' : k);
-  const canWrite = k => !monitor && (admin || user.access?.write?.includes(k === 'video-logs' ? 'video-projects' : k));
+  const canRead = k => k === 'social-accounts' && ['Media Person', 'Social Media Handler'].includes(user.role) || admin || user.access?.read?.includes(k === 'video-logs' ? 'video-projects' : k);
+  const canWrite = k => !monitor && (k === 'social-accounts' && ['Media Person', 'Social Media Handler'].includes(user.role) || admin || user.access?.write?.includes(k === 'video-logs' ? 'video-projects' : k));
   const canManage = k => admin || user.access?.manage?.includes(k === 'video-logs' ? 'video-projects' : k);
   return <Context.Provider value={{
     user,

@@ -7,7 +7,7 @@ import { assignedMetricAccounts, prepareSocialMetric } from '../utils/socialMetr
 import { modules, recordPrefixes, videoEditorFields } from '../../../shared/modules.js';
 import { Record, User, Audit, Notification, nextCode } from '../models/index.js';
 import { fail, validId, audit } from '../utils/helpers.js';
-import { isMonitor, canRead, canManage, scope } from '../middleware/authorization.js';
+import { isAdmin, isMonitor, canRead, canManage, scope } from '../middleware/authorization.js';
 import { parse, recordSchema } from '../utils/validation.js';
 import { saveFile, sendFile } from '../utils/files.js';
 import { exportRows } from '../utils/reports.js';
@@ -179,6 +179,11 @@ export const createRecord = async (req, res) => {
   if (['tasks', 'projects', 'video-projects', 'performance'].includes(req.module) && !manager && !(req.module === 'video-projects' && req.user.role === 'Video Editor')) throw fail(403, 'Only a manager can create assignments or reviews.');
   const input = req.module === 'social-metrics' ? await prepareSocialMetric(req, clean(req.body)) : req.module === 'video-logs' ? await prepareVideoLog(req, clean(req.body)) : req.body;
   let data = parse(recordSchema(req.module), clean(input));
+  if(req.module==='social-accounts') {
+    if(data.assignedTo && !isAdmin(req.user) && String(data.assignedTo)!==String(req.user._id)) throw fail(403,'Only Super Admin can add an account for another employee.');
+    data.assignedTo ||= ['Media Person','Social Media Handler'].includes(req.user.role)?String(req.user._id):undefined;
+    if(data.assignedTo && !(await User.exists({_id:data.assignedTo,role:{$in:['Media Person','Social Media Handler']},status:{$nin:['archived','terminated']}})))throw fail(400,'Select a Media Person or Social Media Handler.');
+  }
   if (req.module === 'performance') data = await preparePerformanceReview(req, data);
   if (!manager && (data.team?.length || data.escalatedTo || data.editorialNotes)) throw fail(403, 'Only managers can assign teams, escalate tickets or add editorial decisions.');
   if (req.module === 'invoices' && (data.subtotal || data.tax)) data.amount = (data.subtotal || 0) + (data.tax || 0);
@@ -277,6 +282,7 @@ export const getRecord = async (req, res) => {
 export const updateRecord = async (req, res) => {
   const row = await find(req),
     manager = canManage(req.user, req.module);
+  if(req.module==='social-accounts' && Object.hasOwn(req.body,'assignedTo')) throw fail(400,'Social account ownership is set when adding the account.');
   if (req.module === 'invoices' && row.payments.length || req.module === 'salaries' && row.paidAt) throw fail(409, 'Paid financial records cannot be edited. Add an adjustment record instead.');
   const previousRecipients = new Set([row.assignedTo, ...(row.data.team || []), row.data.escalatedTo].filter(Boolean).map(String));
   let data = parse(recordSchema(req.module).partial(), clean(req.body));
@@ -520,12 +526,7 @@ export const getRecordSummary = async (req, res) => {
           $ifNull: ['$data.reach', 0]
         }
       },
-      impressions: {
-        $sum: {
-          $ifNull: ['$data.impressions', 0]
-        }
-      },
-      likes: {
+likes: {
         $sum: {
           $ifNull: ['$data.likes', 0]
         }
@@ -576,7 +577,7 @@ export const getRecordSummary = async (req, res) => {
     }
   }]);
   const numeric = platforms.reduce((totals, row) => {
-    for (const key of ['posts', 'followersGained', 'reach', 'impressions', 'likes', 'comments', 'shares', 'views', 'quotes', 'reposts', 'videosDelivered', 'engagements']) totals[key] = (totals[key] || 0) + row[key];
+    for (const key of ['posts', 'followersGained', 'reach', 'likes', 'comments', 'shares', 'views', 'quotes', 'reposts', 'videosDelivered', 'engagements']) totals[key] = (totals[key] || 0) + row[key];
     return totals;
   }, {});
   const snapshots = req.module === 'social-metrics' ? await Record.aggregate([{

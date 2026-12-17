@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { Modal, Icon, ErrorBox } from './UI.jsx';
 import { createAttendanceFaceDetector, evaluateAttendanceFace } from '../utils/faceDetection.js';
-import { openSelfieCamera, stopCameraStream, captureSelfie, cameraErrorMessage } from '../utils/camera.js';
+import { currentGps, openSelfieCamera, stopCameraStream, captureSelfie, cameraErrorMessage } from '../utils/camera.js';
 export default function AttendanceCamera({
   kind,
   onClose,
@@ -27,11 +27,39 @@ export default function AttendanceCamera({
     [attempt, setAttempt] = useState(0),
     [facingMode, setFacingMode] = useState('user'),
     [location, setLocation] = useState(null),
-    [locationNote, setLocationNote] = useState('Location is optional.'),
+    [locationNote, setLocationNote] = useState('GPS location is required.'),
+    [frame, setFrame] = useState({
+      width: 640,
+      height: 480
+    }),
+    [locating, setLocating] = useState(false),
     [face, setFace] = useState({
       ready: false,
       message: 'Preparing face detection...'
     });
+  async function locate() {
+    setLocating(true);
+    setError(null);
+    try {
+      const gps = await currentGps();
+      const checked = await api('/attendance/location-check', {
+        method: 'POST',
+        body: gps
+      });
+      setLocation(gps);
+      setLocationNote(checked.mode === 'anywhere' ? 'Location ready. Anywhere access.' : 'Within your office radius. Ready for selfie.');
+      return gps;
+    } catch (error) {
+      setLocation(null);
+      setLocationNote(error.message);
+      throw error;
+    } finally {
+      setLocating(false);
+    }
+  }
+  useEffect(() => {
+    locate().catch(() => {});
+  }, []);
   useEffect(() => {
     let active = true,
       ownedStream;
@@ -83,7 +111,11 @@ export default function AttendanceCamera({
   function detectCurrentFace(detector) {
     const video = videoRef.current;
     lastDetection.current = Math.max(performance.now(), lastDetection.current + 0.01);
-    return evaluateAttendanceFace(detector.detectForVideo(video, lastDetection.current), video.videoWidth, video.videoHeight);
+    const detection = detector.detectForVideo(video, lastDetection.current);
+    return {
+      ...evaluateAttendanceFace(detection, video.videoWidth, video.videoHeight),
+      box: detection.detections?.length === 1 ? detection.detections[0].boundingBox : null
+    };
   }
   useEffect(() => {
     if (!ready || file) {
@@ -121,6 +153,7 @@ export default function AttendanceCamera({
             };
             setFace({
               ready: stable,
+              box: result.box,
               message: result.ready && !stable ? 'Keep still for a moment...' : result.message
             });
           } catch {
@@ -162,6 +195,7 @@ export default function AttendanceCamera({
     setCapturing(true);
     setError(null);
     try {
+      if (!location || locating) throw new Error('Allow GPS and wait until your location is within the permitted radius.');
       if (!detectorRef.current || !faceCheck.current.ready || performance.now() - faceCheck.current.at > 750) throw new Error('Wait until one clear face is detected before taking the selfie.');
       const checked = detectCurrentFace(detectorRef.current);
       if (!checked.ready) {
@@ -196,13 +230,12 @@ export default function AttendanceCamera({
     if (!file || busy) return;
     setBusy(true);
     setError(null);
-    const body = new FormData();
-    body.append('file', file);
-    if (kind === 'check-in') {
-      body.append('device', navigator.userAgent.slice(0, 300));
-      if (location) for (const key of ['latitude', 'longitude', 'accuracy']) body.append(key, String(location[key]));
-    }
     try {
+      const gps = await locate();
+      const body = {
+        ...gps,
+        device: navigator.userAgent.slice(0, 300)
+      };
       await api('/attendance/' + kind, {
         method: 'POST',
         body
@@ -214,23 +247,15 @@ export default function AttendanceCamera({
       setBusy(false);
     }
   }
-  return <Modal title={kind === 'check-in' ? 'Start your workday' : 'Wrap up your workday'} onClose={onClose}><p className="text-muted">Allow camera access, take a selfie and confirm your attendance. Your photo is visible to you and HR.</p>{error && <ErrorBox error={error} />}<form onSubmit={submit}><div className="camera-box live-camera-box"><video ref={videoRef} autoPlay playsInline muted hidden={!!file} onLoadedData={() => {
+  return <Modal title={kind === 'check-in' ? 'Start your workday' : 'Wrap up your workday'} onClose={onClose} className="attendance-selfie-dialog"><p className="text-muted selfie-intro">Allow location, place your face inside the outline and take a selfie.</p>{error && <ErrorBox error={error} />}<form onSubmit={submit}><div className="camera-box live-camera-box"><video ref={videoRef} autoPlay playsInline muted hidden={!!file} onLoadedData={() => {
+          setFrame({
+            width: videoRef.current.videoWidth || 640,
+            height: videoRef.current.videoHeight || 480
+          });
           setReady(true);
           setStarting(false);
-        }} aria-label="Live attendance camera preview" />{preview && <img src={preview} alt="Captured attendance selfie" />}{!file && (starting || !ready && error) && <div className="camera-status" role="status"><Icon name="camera" /><strong>{starting ? 'Starting camera...' : 'Camera unavailable'}</strong><span>{starting ? 'Allow Camera when your browser asks.' : 'Check the message above and retry.'}</span></div>}</div>{!file && <div className={'face-detection-status ' + (face.ready ? 'ready' : '')} role="status"><Icon name={face.ready ? 'circle-check' : 'user'} /> {face.message}</div>}<div className="camera-controls">{file ? <button type="button" className="btn btn-white" disabled={busy} onClick={restart}><Icon name="rotate-left" /> Retake selfie</button> : <><button type="button" className="btn btn-primary" disabled={!ready || !face.ready || capturing} onClick={capture}><Icon name="camera" /> {capturing ? 'Capturing...' : 'Take selfie'}</button>{error && <button type="button" className="btn btn-white" onClick={restart}><Icon name="arrows-rotate" /> Retry camera</button>}<button type="button" className="btn btn-white" disabled={starting || capturing} onClick={() => {
+        }} aria-label="Live attendance camera preview" />{preview && <img src={preview} alt="Captured attendance selfie" />}{!file && ready && <svg className={'selfie-face-outline ' + (face.ready ? 'ready' : '')} viewBox={'0 0 ' + frame.width + ' ' + frame.height} preserveAspectRatio="xMidYMid meet" aria-hidden="true"><ellipse cx={frame.width / 2} cy={frame.height * .46} rx={frame.width * .19} ry={frame.height * .32} className="selfie-face-guide" />{face.box && <rect x={face.box.originX} y={face.box.originY} width={face.box.width} height={face.box.height} rx={Math.min(face.box.width, face.box.height) * .18} className="selfie-detected-face" />}</svg>}{!file && (starting || !ready && error) && <div className="camera-status" role="status"><Icon name="camera" /><strong>{starting ? 'Starting camera...' : 'Camera unavailable'}</strong><span>{starting ? 'Allow Camera when your browser asks.' : 'Check the message above and retry.'}</span></div>}</div>{!file && <div className={'face-detection-status ' + (face.ready ? 'ready' : '')} role="status"><Icon name={face.ready ? 'circle-check' : 'user'} /> {face.message}</div>}<div className="camera-controls">{file ? <button type="button" className="btn btn-white" disabled={busy} onClick={restart}><Icon name="rotate-left" /> Retake selfie</button> : <><button type="button" className="btn btn-primary" disabled={!ready || !face.ready || capturing || !location || locating || busy} onClick={capture}><Icon name="camera" /> {capturing ? 'Capturing...' : 'Take selfie'}</button>{error && <button type="button" className="btn btn-white" onClick={restart}><Icon name="arrows-rotate" /> Retry camera</button>}<button type="button" className="btn btn-white" disabled={starting || capturing} onClick={() => {
             setFile(null);
             setFacingMode(value => value === 'user' ? 'environment' : 'user');
-          }}><Icon name="camera-rotate" /> Switch camera</button></>}</div>{kind === 'check-in' && <div className="location-prompt"><button type="button" className="btn btn-white btn-sm" disabled={busy} onClick={() => {
-          if (!navigator.geolocation) {
-            setLocationNote('Location is unavailable in this browser.');
-            return;
-          }
-          navigator.geolocation.getCurrentPosition(position => {
-            setLocation(position.coords);
-            setLocationNote('Location attached.');
-          }, () => setLocationNote('Location unavailable. You can still check in.'), {
-            enableHighAccuracy: true,
-            timeout: 10000
-          });
-        }}><Icon name="location-dot" /> Attach location</button><small>{locationNote}</small></div>}<div className="dialog-actions"><button type="button" className="btn btn-light" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy || !file || capturing}>{busy ? 'Saving...' : kind === 'check-in' ? 'Confirm check-in' : 'Confirm check-out'}</button></div></form></Modal>;
+          }}><Icon name="camera-rotate" /> Switch camera</button></>}</div><div className={'location-prompt selfie-location-status ' + (location ? 'ready' : '')}><button type="button" className="btn btn-white btn-sm" disabled={busy || locating} onClick={() => locate().catch(() => {})}><Icon name="location-dot" /> {locating ? 'Checking location...' : location ? 'Refresh location' : 'Allow location'}</button><small>{locationNote}</small></div><div className="dialog-actions"><button type="button" className="btn btn-light" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy || !file || capturing || !location || locating}>{busy ? 'Saving...' : kind === 'check-in' ? 'Confirm check-in' : 'Confirm check-out'}</button></div></form></Modal>;
 }

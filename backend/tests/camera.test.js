@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {openSelfieCamera,captureSelfie,stopCameraStream,cameraErrorMessage} from '../../frontend/src/utils/camera.js';
+import {currentGps,openSelfieCamera,captureSelfie,stopCameraStream,cameraErrorMessage} from '../../frontend/src/utils/camera.js';
 
 test('Live selfie camera requests front video only and requires HTTPS or localhost',async()=>{
  let requested;
@@ -55,4 +55,19 @@ test('Face model and WASM runtime are bundled as local deployment assets',async(
  const base=new URL('../../frontend/public/assets/face-detection/',import.meta.url);
  assert.equal(fs.readFileSync(new URL('blaze_face_short_range.tflite',base)).subarray(4,8).toString(),'TFL3');
  assert.deepEqual([...fs.readFileSync(new URL('wasm/vision_wasm_internal.wasm',base)).subarray(0,4)],[0,97,115,109]);
+});
+
+
+test('GPS prompts for fresh high-accuracy location and explains blocked or unavailable access',async()=>{
+ let requested;
+ const coordinates={latitude:25.6,longitude:85.1,accuracy:8};
+ const timestamp=Date.now();
+ const geolocation={getCurrentPosition(success,error,options){requested=options;success({coords:coordinates,timestamp});}};
+ assert.deepEqual(await currentGps({secureContext:true,geolocation}),{...coordinates,timestamp});
+ assert.equal(requested.enableHighAccuracy,true);assert.equal(requested.maximumAge,0);
+ await assert.rejects(currentGps({secureContext:false,geolocation}),/HTTPS or localhost/);
+ await assert.rejects(currentGps({secureContext:true,geolocation:null}),/unavailable/);
+ for(const [code,message] of [[1,/Allow location permission/],[2,/Turn on device Location/],[3,/timed out/]]){
+  await assert.rejects(currentGps({secureContext:true,geolocation:{getCurrentPosition(success,error){error({code});}}}),message);
+ }
 });

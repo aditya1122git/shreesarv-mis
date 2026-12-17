@@ -28,8 +28,16 @@ export const Attendance = mongoose.model('Attendance', new Schema({
     type: Boolean,
     default: false
   },
-  inPhoto: String,
-  outPhoto: String,
+  inPhoto: {
+    type: String,
+    select: false
+  },
+  outPhoto: {
+    type: String,
+    select: false
+  },
+  gpsCheckIn: Schema.Types.Mixed,
+  gpsCheckOut: Schema.Types.Mixed,
   location: {
     latitude: Number,
     longitude: Number,

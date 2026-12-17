@@ -34,7 +34,7 @@ See [LEGACY_PARITY.md](LEGACY_PARITY.md) for the supplied ZIP comparison, restor
 - Authentication using HTTP-only JWT cookies, password changes, administrator credential resets, session revocation and login rate limiting, and mandatory single-use image CAPTCHA (5-minute expiry).
 - Twelve roles, configurable module view/update/manage permissions, protected Super Admin and read-only Administration roles, and server-side record isolation.
 - Employees, departments, staff directory, sequential non-reused employee IDs, profile photos and archive/restore through employment status.
-- Selfie check-in/out, optional location, IST working hours and late arrival, private photo downloads, monthly attendance exports, leave requests and transactional HR approvals with balance deduction. Workday starts at 09:30 IST; leave uses calendar days.
+- GPS check-in/out with server-side Haversine distance checks, per-user office radius or Anywhere access, Leaflet/OpenStreetMap office map below the Super Admin attendance table, browser-only selfie preview (never uploaded), IST working hours and late arrival, monthly attendance exports, leave requests and transactional HR approvals with balance deduction. Workday starts at 09:30 IST; leave uses calendar days.
 - Tasks, priorities, progress, assignments, project/client links, comments and private attachments. Projects support budgets and milestone checklists.
 - Clients, contracts/quotations and communication logs.
 - Facebook, Instagram and X accounts, assigned Facebook Pages, content scheduling records and daily social metrics.
@@ -104,3 +104,12 @@ The Docker container is named shreesarv_mis. Run only one local npm start instan
 See [LEGACY_PARITY.md](LEGACY_PARITY.md) for the 29-page workflow mapping, restored daily social/video reports, account ownership rules, performance scoring and deliberate provider exclusions. Employee/card directory, finance ledger, studio rosters and system/interface pages use the current MIS theme. Email/SMS OTP is skipped by request.
 
 Deploy 4 adds project-wise video logs and bulk daily entry, extended Facebook Page details and media social coverage. Report/workflow constants now live in `shared/modules.js`; password rules remain in `shared/password.js`. See the deploy 4 section in LEGACY_PARITY.md for the comparison and access rules.
+
+
+Attendance location setup: Super Admin opens Attendance & Leave Management, chooses the office on the map or enters latitude/longitude, and saves it. Each active user defaults to a 20 metre office radius; Super Admin can choose a custom positive radius or Anywhere. Office-restricted users require a reported position within that radius. GPS accuracy is recorded separately and does not reject attendance or expand the allowed radius. Check-in and checkout require a fresh reading, including Anywhere access. No office setting is required for Anywhere users. Use HTTPS on the deployed domain (or localhost for development) so browsers permit camera and geolocation. Coordinates and the applied policy are saved with attendance; captured selfies stay only in browser memory. Existing stored legacy photos are no longer viewable through attendance routes and are cleaned if their attendance record is deleted.
+
+Social accounts have no per-user count cap. Media Person and Social Media Handler users can add their own profiles from Social Accounts; Super Admin can select either role as owner when adding an account, or add profiles through Employee Management. Daily X forms use Views, Quotes and Reposts; Facebook/Instagram use Shares. Impressions are removed from social entry forms, dashboards and exports; historical database values are retained. Map setup follows the Leaflet tile-layer API: https://leafletjs.com/reference.html#tilelayer .
+
+Attendance selfie UI: the compact preview requests GPS permission and checks radius through /api/attendance/location-check before enabling capture. The live face guide turns green for a clear detected face. Attendance has no map; only Super Admin office setup below the Attendance & Leave table retains Leaflet/OpenStreetMap. Attendance confirmation refreshes GPS and revalidates the same policy on the server.
+
+Super Admin can also set Office radius/Anywhere and a custom radius when creating or editing an employee. HR and employees cannot change attendance location access.

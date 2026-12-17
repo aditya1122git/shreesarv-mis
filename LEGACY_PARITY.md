@@ -137,3 +137,6 @@ All 29 supplied deploy 4 pages were read and parsed. 8 pages differ from deploy 
 | TasksPage.jsx | 18473 | 3df83025328739ec | No |
 | VideoEditorDashboardPage.jsx | 25490 | 777266422662ee5d | Yes |
 | VideoEditorsPage.jsx | 48498 | e75f017985b4ba1d | Yes |
+
+
+2026-12-17 requested changes supersede the old selfie-storage and impressions behavior above: attendance now uses fresh GPS with Haversine checks and profile-managed office/radius/Anywhere settings; selfies are transient browser previews, and attendance photo view/download routes are removed. Legacy file cleanup remains solely for old record deletion. Social account creation is unlimited for each Media Person/Social Media Handler and is available to self and Super Admin. Impressions are excluded throughout social entry and display; X uses Quotes and Reposts in both single and bulk daily forms.
