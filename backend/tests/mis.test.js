@@ -2692,3 +2692,26 @@ test('Manual attendance identifies the person and role that recorded it without 
   assert.equal(corrected.recordedByName, hrProfile.name);
   assert.equal(corrected.recordedByRole, 'HR Manager');
 });
+
+ test('Daily attendance filters and exports select only one day and preserve employee scope', async () => {
+  const { Attendance } = await import('../src/models/index.js');
+  const own = await Attendance.create({employee: employee._id, date: '2026-11-21', status: 'present', hours: 8, manual: true});
+  const adjacent = await Attendance.create({employee: employee._id, date: '2026-11-22', status: 'present', hours: 8, manual: true});
+  const another = await Attendance.create({employee: peer._id, date: '2026-11-21', status: 'present', hours: 8, manual: true});
+  try {
+    const daily = (await admin.get('/api/attendance?date=2026-11-21').expect(200)).body;
+    assert.ok(daily.some(row => row._id === String(own._id)));
+    assert.ok(daily.some(row => row._id === String(another._id)));
+    assert.ok(daily.every(row => row.date === '2026-11-21'));
+    const scoped = (await worker.get('/api/attendance?date=2026-11-21').expect(200)).body;
+    assert.ok(scoped.every(row => row.employee._id === String(employee._id)));
+    await admin.get('/api/attendance?date=2026-02-30').expect(400);
+    await admin.get('/api/attendance/report/pdf?date=invalid').expect(400);
+    const pdf = await admin.get('/api/attendance/report/pdf?date=2026-11-21').expect(200);
+    assert.match(pdf.headers['content-disposition'], /daily-attendance-report/);
+    const monthly = (await admin.get('/api/attendance?month=2026-11').expect(200)).body;
+    assert.ok(monthly.some(row => row._id === String(adjacent._id)));
+    const defaults = (await admin.get('/api/attendance').expect(200)).body;
+    assert.ok(defaults.every(row => row.date === today()));
+  } finally { await Attendance.deleteMany({_id: {$in: [own._id, adjacent._id, another._id]}}); }
+});

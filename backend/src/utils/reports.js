@@ -84,14 +84,13 @@ export async function exportRows(res, format, title, rows, options = {}) {
     return res.send(buffer);
   }
   const attendance = /attendance/i.test(title);
-  const table = attendance || keys.length > 0 && keys.length <= 7 && rows.every(row => Object.values(row).every(value => tidy(value).length < 150));
-  const landscape = table && (attendance || keys.length > 4);
+  const table = attendance && keys.includes('Check in') || keys.length > 0 && keys.length <= 7 && rows.every(row => Object.values(row).every(value => tidy(value).length < 150));
   const doc = new PDFDocument({
     autoFirstPage: false,
     bufferPages: true,
     margin: 0,
     size: 'A4',
-    layout: landscape ? 'landscape' : 'portrait',
+    layout: 'portrait',
     info: {
       Title: title,
       Author: 'Shreesarv Intelligence Tech Pvt. Ltd.',
@@ -167,7 +166,7 @@ export async function exportRows(res, format, title, rows, options = {}) {
   function startPage(first = false) {
     doc.addPage({
       size: 'A4',
-      layout: landscape ? 'landscape' : 'portrait',
+      layout: 'portrait',
       margin: 0
     });
     pageWidth = doc.page.width;
@@ -316,7 +315,7 @@ export async function exportRows(res, format, title, rows, options = {}) {
   }
   function tableRows() {
     let columns = keys;
-    if (attendance && keys.includes('Check in')) columns = ['Employee ID', 'Name', 'Date', 'Check in', 'Check out', 'Hours', 'Status', 'Late duration', 'Overtime'].filter(key => keys.includes(key));
+    if (attendance && keys.includes('Check in')) columns = ['Employee ID', 'Name', 'Check in', 'Check out', 'Hours', 'Status'].filter(key => keys.includes(key));
     const extras = keys.filter(key => !columns.includes(key) && !(key === 'Late minutes' && columns.includes('Late duration')));
     const weights = columns.map(key => /name|employee$|manual entry by/i.test(key) ? 1.7 : /date|check in|check out|late|overtime/i.test(key) ? 1.2 : 1);
     const sum = weights.reduce((a, b) => a + b, 0),

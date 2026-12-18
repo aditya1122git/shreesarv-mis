@@ -10,7 +10,7 @@ export default function OfficeLocationSettings() {
   } = useApp();
   const [policy, setPolicy] = useState(null),
     [office, setOffice] = useState({
-      name: 'Shreesarv office',
+      name: '',
       latitude: '',
       longitude: ''
     }),
@@ -76,13 +76,13 @@ export default function OfficeLocationSettings() {
           ...point
         })) : undefined} /></div><div className="d-flex gap-2 flex-wrap">{editing && <button type="button" className="btn btn-white" disabled={!!busy} onClick={locate}><Icon name="location-crosshairs" /> Use my current location</button>}{editing ? <><button type="button" className="btn btn-light" disabled={!!busy} onClick={() => {
             setOffice(policy?.office || {
-              name: 'Shreesarv office',
+              name: '',
               latitude: '',
               longitude: ''
             });
             setEditing(false);
             setError(null);
-          }}>Cancel</button><button className="btn btn-primary" disabled={!!busy}>Save</button></> : <button type="button" className="btn btn-primary" disabled={!policy || !!busy} onClick={() => setEditing(true)}>Update</button>}</div></form><h3 className="mt-4">Employee location permissions</h3>{!policy ? <Loading /> : <div className="table-responsive attendance-permissions"><table className="table align-middle"><thead><tr><th>Employee</th><th>Access</th><th>Radius (m)</th><th>Shift start (IST) *</th><th>Shift end (IST) *</th><th>Action</th></tr></thead><tbody>{policy.users?.map(person => <RadiusRow key={person._id} person={person} notify={notify} />)}</tbody></table></div>}</section>;
+          }}>Cancel</button><button className="btn btn-primary" disabled={!!busy}>Save</button></> : <button type="button" className="btn btn-primary" disabled={!policy || !!busy} onClick={() => setEditing(true)}>Update Location</button>}</div></form><h3 className="mt-4">Employee location permissions</h3>{!policy ? <Loading /> : <div className="table-responsive attendance-permissions"><table className="table align-middle"><thead><tr><th>Employee</th><th>Access</th><th>Radius (m)</th><th>Shift start (IST) *</th><th>Shift end (IST) *</th><th>Action</th></tr></thead><tbody>{policy.users?.map(person => <RadiusRow key={person._id} person={person} notify={notify} />)}</tbody></table></div>}</section>;
 }
 function RadiusRow({
   person,

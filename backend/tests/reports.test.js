@@ -31,6 +31,14 @@ async function render(title, rows, options = {}) {
     headers
   };
 }
+function assertA4Portrait(buffer) {
+  const boxes = [...buffer.toString('latin1').matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)];
+  assert.equal(boxes.length, pageCount(buffer));
+  for (const [, width, height] of boxes) {
+    assert.ok(Math.abs(Number(width) - 595.28) < .1);
+    assert.ok(Math.abs(Number(height) - 841.89) < .1);
+  }
+}
 const pageCount = buffer => (buffer.toString('latin1').match(/\/Type \/Page\b/g) || []).length;
 test('Branded empty PDFs embed Poppins, remain compact and preserve download headers', async () => {
   const {
@@ -42,6 +50,7 @@ test('Branded empty PDFs embed Poppins, remain compact and preserve download hea
   assert.equal(buffer.subarray(0, 5).toString(), '%PDF-');
   assert.match(buffer.toString('latin1'), /Poppins-Regular/);
   assert.match(buffer.toString('latin1'), /Poppins-SemiBold/);
+  assertA4Portrait(buffer);
   assert.equal(pageCount(buffer), 1);
   assert.ok(buffer.length < 200000);
   assert.equal(headers.type, 'application/pdf');
@@ -70,6 +79,7 @@ test('Wide attendance reports paginate and retain all record rows', async () => 
     period: '2026-12'
   });
   assert.ok(pageCount(buffer) > 1);
+  assertA4Portrait(buffer);
   assert.match(buffer.subarray(-30).toString(), /%%EOF/);
 });
 test('Long notes, unbroken URLs, large values and Hindi text export without rendering errors', async () => {
@@ -90,5 +100,6 @@ test('Long notes, unbroken URLs, large values and Hindi text export without rend
   } = await render('Daily work reports', rows);
   assert.ok(pageCount(buffer) > 3);
   assert.ok(buffer.length < 500000);
+  assertA4Portrait(buffer);
   assert.match(buffer.subarray(-30).toString(), /%%EOF/);
 });

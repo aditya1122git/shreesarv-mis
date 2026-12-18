@@ -22,13 +22,16 @@ function filters(req) {
   const q = {
     ...personnel(req)
   };
-  if (req.query.month) {
+  if (req.query.date) {
+    q.date = parse(date, req.query.date);
+  } else if (req.query.month) {
     const month = parse(z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), req.query.month);
     q.date = {
       $gte: month + '-01',
       $lte: month + '-31'
     };
   }
+  if (!q.date) q.date = today();
   return q;
 }
 export const listAttendance = async (req, res) => res.json((await Attendance.find(filters(req)).populate('employee', 'name employeeCode department').populate('correctedBy', 'name role employeeCode').sort({
@@ -181,11 +184,11 @@ export const exportAttendanceReport = async (req, res) => {
       return employees;
     }, {}));
     return exportRows(res, req.params.format, 'Monthly attendance summary', summary, {
-      period: req.query.month,
+      period: req.query.date || req.query.month || today(),
       preparedBy: req.user.name
     });
   }
-  await exportRows(res, req.params.format, 'Attendance report', rows.map(r => ({
+  await exportRows(res, req.params.format, 'Daily attendance report', rows.map(r => ({
     'Employee ID': r.employee?.employeeCode,
     Name: r.employee?.name,
     Date: r.date,
@@ -199,7 +202,7 @@ export const exportAttendanceReport = async (req, res) => {
     'Late duration': attendanceDuration(r.lateMinutes),
     'Overtime': attendanceDuration(attendanceOvertimeMinutes(r))
   })), {
-    period: req.query.month,
+    period: req.query.date || req.query.month || today(),
     preparedBy: req.user.name
   });
 };
