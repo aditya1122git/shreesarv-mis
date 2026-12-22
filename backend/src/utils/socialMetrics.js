@@ -1,6 +1,6 @@
 import { socialProfileUrl } from '../../../shared/modules.js';
 import { Record, User } from '../models/index.js';
-import { canManage } from '../middleware/authorization.js';
+import { canManage, isSocialEmployee, scope } from '../middleware/authorization.js';
 import { fail, validId, today } from './helpers.js';
 const activeUser = {
   status: {
@@ -27,7 +27,10 @@ export async function assignedMetricAccounts(req) {
     'data.status': {
       $ne: 'inactive'
     },
-    ...(!manager || req.query.employee ? assignmentQuery(employee) : {})
+    ...(!manager && isSocialEmployee(req.user) ? {$or: [
+      {module: 'social-accounts', ...assignmentQuery(employee)},
+      {module: 'facebook-pages', assignedTo: employee}
+    ]} : !manager || req.query.employee ? assignmentQuery(employee) : {})
   }).select('module title code data assignedTo').populate({
     path: 'assignedTo',
     select: 'name employeeCode role',
@@ -80,6 +83,7 @@ export async function prepareSocialMetric(req, input, existing) {
     }
   }).lean();
   if (!reference) throw fail(400, 'The selected account is inactive or unavailable.');
+  if (module === 'facebook-pages' && isSocialEmployee(req.user) && String(reference.assignedTo) !== String(req.user._id)) throw fail(403, 'This Facebook Page is not assigned to you.');
   const recipients = [...new Set([reference.assignedTo, ...(reference.data.team || [])].filter(Boolean).map(String))];
   const manager = canManage(req.user, 'social-metrics');
   if (!manager && !recipients.includes(String(req.user._id))) throw fail(403, 'This account is not assigned to you.');
@@ -107,7 +111,7 @@ export async function prepareSocialMetric(req, input, existing) {
       'data.status': {
         $ne: 'inactive'
       },
-      ...(!manager ? assignmentQuery(req.user._id) : {})
+      ...(!manager ? scope(req.user, 'facebook-pages') : {})
     }).lean();
     if (!page || platform !== 'Facebook') throw fail(400, 'Selected Facebook Page is unavailable for this account.');
   }

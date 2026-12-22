@@ -71,3 +71,23 @@ test('GPS prompts for fresh high-accuracy location and explains blocked or unava
   await assert.rejects(currentGps({secureContext:true,geolocation:{getCurrentPosition(success,error){error({code});}}}),message);
  }
 });
+
+test('GPS waits for improving fresh fixes, keeps the best accuracy and clears its watch', async () => {
+ let cleared, options;
+ const timestamp=Date.now();
+ const geolocation={watchPosition(success,error,opts){options=opts;queueMicrotask(()=>{
+  success({coords:{latitude:1,longitude:2,accuracy:1},timestamp:timestamp-120000});
+  success({coords:{latitude:25.6,longitude:85.1,accuracy:900},timestamp});
+  success({coords:{latitude:25.61,longitude:85.11,accuracy:45},timestamp});
+  success({coords:{latitude:25.62,longitude:85.12,accuracy:80},timestamp});
+ });return 17;},clearWatch(id){cleared=id;}};
+ const result=await currentGps({secureContext:true,geolocation,waitMs:30});
+ assert.equal(result.accuracy,45);assert.equal(result.latitude,25.61);assert.equal(cleared,17);assert.equal(options.maximumAge,0);
+});
+test('GPS finishes early for a precise fix and permission revocation rejects even after a fix', async () => {
+ let cleared;
+ const position={coords:{latitude:25.6,longitude:85.1,accuracy:8},timestamp:Date.now()};
+ const geolocation={watchPosition(success){queueMicrotask(()=>success(position));return 8;},clearWatch(id){cleared=id;}};
+ assert.equal((await currentGps({secureContext:true,geolocation})).accuracy,8);assert.equal(cleared,8);
+ await assert.rejects(currentGps({secureContext:true,geolocation:{watchPosition(success,error){queueMicrotask(()=>{success({...position,coords:{...position.coords,accuracy:500}});error({code:1});});return 9;},clearWatch(){}}}),/Allow location permission/);
+});

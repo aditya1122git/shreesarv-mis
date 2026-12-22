@@ -1,3 +1,4 @@
+import { attendanceStats } from '../controllers/attendanceController.js';
 import { getLocationPolicy, saveOfficeLocation, saveUserRadius } from '../controllers/attendanceController.js';
 import { Router } from 'express';
 import { wrap } from '../utils/helpers.js';
@@ -6,6 +7,7 @@ import { checkAttendanceLocation, deleteAttendance, saveManualAttendance, listAt
 import { attendanceDeleteLimit } from '../middleware/security.js';
 const router = Router();
 router.use(requireAttendanceAccess);
+router.get('/stats', wrap(attendanceStats));
 router.get('/location-policy', wrap(getLocationPolicy));
 router.post('/location-check', wrap(checkAttendanceLocation));
 router.put('/office-location', wrap(saveOfficeLocation));

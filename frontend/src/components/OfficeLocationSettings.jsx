@@ -10,7 +10,6 @@ export default function OfficeLocationSettings() {
   } = useApp();
   const [policy, setPolicy] = useState(null),
     [office, setOffice] = useState({
-      name: '',
       latitude: '',
       longitude: ''
     }),
@@ -43,7 +42,7 @@ export default function OfficeLocationSettings() {
     latitude: Number(office.latitude),
     longitude: Number(office.longitude)
   } : null;
-  return <section className="panel form-panel office-location-settings mt-4"><h2>Office location & attendance access</h2><p className="text-muted">Choose the office on the map or enter coordinates. Set each employee's allowed radius in metres, or allow attendance from Anywhere.</p>{error && <ErrorBox error={error} />}<form onSubmit={async event => {
+  return <section className="panel form-panel office-location-settings mt-4"><h2>Office Location & Attendance Access</h2><p className="text-muted">Choose the office on the map or enter coordinates. Set each employee's allowed radius in metres, or allow attendance from Anywhere.</p>{error && <ErrorBox error={error} />}<form onSubmit={async event => {
       event.preventDefault();
       if (!editing) return;
       setBusy('office');
@@ -52,7 +51,6 @@ export default function OfficeLocationSettings() {
         const saved = await api('/attendance/office-location', {
           method: 'PUT',
           body: {
-            name: office.name,
             latitude: Number(office.latitude),
             longitude: Number(office.longitude)
           }
@@ -68,7 +66,7 @@ export default function OfficeLocationSettings() {
       } finally {
         setBusy('');
       }
-    }}><div className="row g-3">{[['name', 'Office name'], ['latitude', 'Latitude'], ['longitude', 'Longitude']].map(([key, title]) => <div className="col-md-4" key={key}><label htmlFor={'office-' + key} className="form-label">{title}<span className="required" aria-hidden="true"> *</span></label><input id={'office-' + key} type={key === 'name' ? 'text' : 'number'} className="form-control" readOnly={!editing || !!busy} required step="any" min={key === 'latitude' ? -90 : key === 'longitude' ? -180 : undefined} max={key === 'latitude' ? 90 : key === 'longitude' ? 180 : undefined} value={office[key]} onChange={event => setOffice({
+    }}><div className="row g-3">{[['latitude', 'Latitude'], ['longitude', 'Longitude']].map(([key, title]) => <div className="col-md-6" key={key}><label htmlFor={'office-' + key} className="form-label">{title}<span className="required" aria-hidden="true"> *</span></label><input id={'office-' + key} type="number" className="form-control" readOnly={!editing || !!busy} required step="any" min={key === 'latitude' ? -90 : key === 'longitude' ? -180 : undefined} max={key === 'latitude' ? 90 : key === 'longitude' ? 180 : undefined} value={office[key]} onChange={event => setOffice({
             ...office,
             [key]: event.target.value
           })} /></div>)}</div><div className="my-3"><LocationMap office={selected} onPick={editing ? point => setOffice(previous => ({
@@ -76,7 +74,6 @@ export default function OfficeLocationSettings() {
           ...point
         })) : undefined} /></div><div className="d-flex gap-2 flex-wrap">{editing && <button type="button" className="btn btn-white" disabled={!!busy} onClick={locate}><Icon name="location-crosshairs" /> Use my current location</button>}{editing ? <><button type="button" className="btn btn-light" disabled={!!busy} onClick={() => {
             setOffice(policy?.office || {
-              name: '',
               latitude: '',
               longitude: ''
             });

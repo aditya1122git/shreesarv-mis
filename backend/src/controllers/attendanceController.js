@@ -1,3 +1,4 @@
+import { summarizeAttendance } from '../utils/attendanceSummary.js';
 import { attendanceHours, attendanceLateMinutes, attendanceOvertimeMinutes, attendanceDuration } from '../../../shared/modules.js';
 import { OfficeLocation, validateAttendanceGps } from '../utils/geofence.js';
 import mongoose from 'mongoose';
@@ -444,8 +445,7 @@ export async function saveOfficeLocation(req, res) {
   if (!isAdmin(req.user)) throw fail(403, 'Only Super Admin can set office location.');
   const body = parse(z.object({
     latitude: z.number().min(-90).max(90),
-    longitude: z.number().min(-180).max(180),
-    name: z.string().trim().min(1).max(150)
+    longitude: z.number().min(-180).max(180)
   }).strict(), req.body);
   const office = await OfficeLocation.findByIdAndUpdate('office', {
     $set: {
@@ -490,3 +490,26 @@ export async function saveUserRadius(req, res) {
   });
 }
 export const checkAttendanceLocation = async (req, res) => res.json(await validateAttendanceGps(req));
+
+export async function attendanceStats(req, res) {
+  if (req.query.date && req.query.month) throw fail(400, 'Choose a date or a month, not both.');
+  const selectedDate = req.query.date ? parse(date, req.query.date) : isAdmin(req.user) && !req.query.month ? today() : null;
+  const month = parse(z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), req.query.month || today().slice(0, 7));
+  const scope = personnel(req);
+  if (req.query.employee) {
+    validId(req.query.employee);
+    if (!isHR(req.user) && req.query.employee !== String(req.user._id)) throw fail(403, 'You can view only your own attendance.');
+    scope.employee = new mongoose.Types.ObjectId(req.query.employee);
+  }
+  const from = selectedDate || month + '-01';
+  const to = selectedDate || month + '-31';
+  const users = await User.find({...(isHR(req.user) ? {} : {_id: req.user._id}), status: {$nin: ['archived', 'terminated']}}).select('name employeeCode joiningDate createdAt').sort({employeeCode: 1}).lean();
+  const eligible = scope.employee ? users.filter(person => String(person._id) === String(scope.employee)) : users;
+  const ids = eligible.map(person => person._id);
+  const [records, leaves] = await Promise.all([
+    Attendance.find({employee: {$in: ids}, date: {$gte: from, $lte: to}}).select('employee date status').lean(),
+    Leave.find({employee: {$in: ids}, status: 'approved', startDate: {$lte: to}, endDate: {$gte: from}}).select('employee startDate endDate').lean()
+  ]);
+  const summary = summarizeAttendance({employees: eligible, records, leaves, from, to, asOf: today()});
+  res.json({month: selectedDate ? undefined : month, date: selectedDate || undefined, ...summary, employees: users.map(({_id, name, employeeCode}) => ({_id, name, employeeCode}))});
+}

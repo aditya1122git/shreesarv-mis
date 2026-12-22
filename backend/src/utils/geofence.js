@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { mongoose, Schema } from '../models/schema.js';
 import { User } from '../models/User.js';
+import { Attendance } from '../models/Attendance.js';
 import { fail } from './helpers.js';
 import { parse } from './validation.js';
 export const OfficeLocation = mongoose.model('OfficeLocation', new Schema({
@@ -19,10 +20,6 @@ export const OfficeLocation = mongoose.model('OfficeLocation', new Schema({
     min: -180,
     max: 180,
     required: true
-  },
-  name: {
-    type: String,
-    default: 'Shreesarv office'
   },
   updatedBy: {
     type: Schema.Types.ObjectId,
@@ -62,8 +59,13 @@ export async function validateAttendanceGps(req) {
     distance: distance === null ? null : Math.round(distance * 100) / 100,
     office: office ? {
       latitude: office.latitude,
-      longitude: office.longitude,
-      name: office.name
+      longitude: office.longitude
     } : undefined
   };
+}
+
+export async function removeOfficeNames() {
+  const office = await OfficeLocation.collection.updateMany({name: {$exists: true}}, {$unset: {name: ''}});
+  const attendance = await Attendance.collection.updateMany({$or: [{'gpsCheckIn.office.name': {$exists: true}}, {'gpsCheckOut.office.name': {$exists: true}}]}, {$unset: {'gpsCheckIn.office.name': '', 'gpsCheckOut.office.name': ''}});
+  return {office: office.modifiedCount, attendance: attendance.modifiedCount};
 }

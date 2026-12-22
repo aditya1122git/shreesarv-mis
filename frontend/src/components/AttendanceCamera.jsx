@@ -47,7 +47,7 @@ export default function AttendanceCamera({
         body: gps
       });
       setLocation(gps);
-      setLocationNote(checked.mode === 'anywhere' ? 'Location ready. Anywhere access.' : 'Within your office radius. Ready for selfie.');
+      setLocationNote((checked.mode === 'anywhere' ? 'Location ready. Anywhere access.' : 'Within your office radius. Ready for selfie.') + ' Accuracy: ' + Math.round(gps.accuracy) + ' m.' + (gps.accuracy > 100 ? ' Approximate reading: enable precise device Location and Wi-Fi for better accuracy.' : ''));
       return gps;
     } catch (error) {
       setLocation(null);

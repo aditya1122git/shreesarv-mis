@@ -660,7 +660,7 @@ test('HR manual attendance keeps GPS and is audited; worker cannot change it', a
     date: '2099-01-01'
   }).expect(400);
 });
-test('Social accounts, team-assigned Pages and analytics retain role isolation', async () => {
+test('Social accounts and owner-only Pages retain role isolation', async () => {
   const make = async (name, email) => (await admin.post('/api/employees').send(employeeInput({
     name,
     email,
@@ -693,7 +693,7 @@ test('Social accounts, team-assigned Pages and analytics retain role isolation',
     likes: 30,
     status: 'active'
   }).expect(201)).body;
-  await b.get('/api/records/facebook-pages/' + page._id).expect(200);
+  await b.get('/api/records/facebook-pages/' + page._id).expect(404);
   await c.get('/api/records/facebook-pages/' + page._id).expect(404);
   await a.post('/api/records/social-metrics').send({
     title: 'Wrong platform',
@@ -720,7 +720,7 @@ test('Social accounts, team-assigned Pages and analytics retain role isolation',
     page: page._id,
     entryDate: today(),
     reach: 50
-  }).expect(201);
+  }).expect(403);
   const summary = (await a.get('/api/records/social-metrics/summary?from=' + today() + '&to=' + today())).body;
   assert.equal(summary.totals.reach, 123);
   assert.equal(summary.totals.impressions, undefined);
@@ -733,7 +733,7 @@ test('Social accounts, team-assigned Pages and analytics retain role isolation',
     status: 'approved'
   }).expect(403);
   const detail = (await admin.get('/api/records/facebook-pages/' + page._id).expect(200)).body;
-  assert.equal(detail.related.find(group => group.module === 'social-metrics').rows.length, 2);
+  assert.equal(detail.related.find(group => group.module === 'social-metrics').rows.length, 1);
   const directory = (await admin.get('/api/employees')).body.find(employee => employee._id === one._id);
   assert.ok(directory.socialAccounts.some(profile => profile.username === 'page.account'));
 });
@@ -1180,7 +1180,7 @@ test('Archived metric accounts retain historical snapshots and cannot receive ne
     entryDate: today()
   }).expect(400);
 });
-test('Account dropdown includes team-assigned Pages and more than one legacy page of accounts', async () => {
+test('Account dropdown includes owner-assigned Pages and more than one legacy page of accounts', async () => {
   const user = await User.findOne({
       email: 'daily.one@integration.test'
     }),
@@ -1208,9 +1208,9 @@ test('Account dropdown includes team-assigned Pages and more than one legacy pag
   }));
   await Record.insertMany(rows);
   const page = (await admin.post('/api/records/facebook-pages').send({
-    title: 'Team Page for daily data',
-    assignedTo: String(otherUser._id),
-    team: [String(user._id)],
+    title: 'Owned Page for daily data',
+    assignedTo: String(user._id),
+    team: [String(otherUser._id)],
     status: 'active',
     url: 'https://facebook.com/team.daily'
   }).expect(201)).body;
@@ -2135,8 +2135,7 @@ test('GPS geofencing checks radius, accuracy, freshness and Super Admin-only pol
   await secondActor.post('/api/attendance/check-in').send(gps()).expect(201);
   await admin.put('/api/attendance/office-location').send({
     latitude: office.latitude,
-    longitude: office.longitude,
-    name: office.name
+    longitude: office.longitude
   }).expect(200);
 });
 test('Social roles can add unlimited own accounts and Super Admin can add for either role', async () => {
@@ -2714,4 +2713,117 @@ test('Manual attendance identifies the person and role that recorded it without 
     const defaults = (await admin.get('/api/attendance').expect(200)).body;
     assert.ok(defaults.every(row => row.date === today()));
   } finally { await Attendance.deleteMany({_id: {$in: [own._id, adjacent._id, another._id]}}); }
+});
+
+test('Attendance analytics scopes employees, infers absences and replaces them after check-in', async () => {
+  const { Attendance } = await import('../src/models/index.js');
+  const make = async suffix => (await admin.post('/api/employees').send(employeeInput({name: 'Attendance Chart ' + suffix, email: 'chart.' + suffix + '@integration.test', role: 'Employee', password: 'ChartCheck@Test123', joiningDate: '2020-03-01', attendanceMode: 'anywhere'})).expect(201)).body;
+  const one = await make('one'), two = await make('two'), actor = request.agent(app);
+  await signIn(actor, {identifier: one.employeeCode, password: 'ChartCheck@Test123'});
+  const entries = await Attendance.create([
+    {employee: one._id, date: '2020-03-01', status: 'present'},
+    {employee: one._id, date: '2020-03-02', status: 'late'},
+    {employee: one._id, date: '2020-03-03', status: 'half_day'},
+    {employee: two._id, date: '2020-03-01', status: 'absent'}
+  ]);
+  try {
+    const selected = (await admin.get('/api/attendance/stats?month=2020-03&employee=' + one._id).expect(200)).body;
+    assert.equal(selected.total, 31); assert.equal(selected.counts.absent, 28); assert.equal(selected.presentTotal, 3);
+    const own = (await actor.get('/api/attendance/stats?month=2020-03').expect(200)).body;
+    assert.equal(own.total, 31); assert.equal(own.employees.length, 1); assert.equal(own.presentTotal, 3);
+    const late = (await admin.get('/api/attendance/stats?date=2020-03-02&employee=' + one._id).expect(200)).body;
+    assert.equal(late.presentTotal, 1); assert.equal(late.counts.late, 1); assert.equal(late.total, 1);
+    const half = (await admin.get('/api/attendance/stats?date=2020-03-03&employee=' + one._id).expect(200)).body;
+    assert.equal(half.presentTotal, 1); assert.equal(half.counts.half_day, 1); assert.equal(half.total, 1);
+    const missing = (await admin.get('/api/attendance/stats?date=2020-03-04&employee=' + one._id).expect(200)).body;
+    assert.equal(missing.absentTotal, 1); assert.equal(missing.presentTotal, 0);
+    assert.equal((await admin.get('/api/attendance/stats').expect(200)).body.date, today());
+    const before = (await actor.get('/api/attendance/stats').expect(200)).body;
+    assert.equal(before.month, today().slice(0, 7)); assert.equal(before.presentTotal, 0);
+    await actor.post('/api/attendance/check-in').send(gps()).expect(201);
+    const after = (await actor.get('/api/attendance/stats').expect(200)).body;
+    assert.equal(after.presentTotal, 1); assert.equal(after.absentTotal, before.absentTotal - 1); assert.equal(after.total, before.total);
+    const future = (await admin.get('/api/attendance/stats?date=2099-01-01&employee=' + one._id).expect(200)).body;
+    assert.equal(future.total, 0); assert.equal(future.absentTotal, 0);
+    await actor.get('/api/attendance/stats?month=2020-03&employee=' + two._id).expect(403);
+    await admin.get('/api/attendance/stats?date=2020-02-30').expect(400);
+    await admin.get('/api/attendance/stats?date=2020-03-01&month=2020-03').expect(400);
+    await admin.get('/api/attendance/stats?month=2020-99').expect(400);
+    await admin.get('/api/attendance/stats?employee=invalid').expect(400);
+  } finally { await Attendance.deleteMany({employee: {$in: [one._id, two._id]}}); }
+});
+test('Office names are removed from existing data without changing attendance coordinates', async () => {
+  const { Attendance } = await import('../src/models/index.js');
+  const { OfficeLocation, removeOfficeNames } = await import('../src/utils/geofence.js');
+  await OfficeLocation.collection.updateOne({_id: 'office'}, {$set: {name: 'Old office label'}});
+  const gps = {latitude: 25.61, longitude: 85.11, accuracy: 15, office: {name: 'Old office label', latitude: 25.6, longitude: 85.1}};
+  const row = await Attendance.create({employee: employee._id, date: '2040-03-03', status: 'present', gpsCheckIn: gps, gpsCheckOut: gps});
+  try {
+    await removeOfficeNames();
+    const result = await Attendance.findById(row._id).lean();
+    assert.equal(result.gpsCheckIn.office.name, undefined); assert.equal(result.gpsCheckOut.office.name, undefined);
+    assert.equal(result.gpsCheckIn.latitude, gps.latitude); assert.equal(result.gpsCheckOut.longitude, gps.longitude);
+    assert.equal(result.gpsCheckIn.office.latitude, gps.office.latitude);
+    assert.equal((await OfficeLocation.collection.findOne({_id: 'office'})).name, undefined);
+    assert.deepEqual(await removeOfficeNames(), {office: 0, attendance: 0});
+    await admin.put('/api/attendance/office-location').send({latitude: 25.6, longitude: 85.1}).expect(200);
+    await admin.put('/api/attendance/office-location').send({latitude: 25.6, longitude: 85.1, name: 'Not accepted'}).expect(400);
+  } finally { await Attendance.deleteOne({_id: row._id}); }
+});
+
+test('Social employees cannot access other Facebook owners even with broad role grants', async () => {
+  const { inflateRawSync } = await import('node:zlib');
+  const spreadsheetText = buffer => {
+    const pieces = [];
+    for (let at = buffer.indexOf(Buffer.from([80,75,1,2])); at >= 0; at = buffer.indexOf(Buffer.from([80,75,1,2]), at + 46)) {
+      const method = buffer.readUInt16LE(at + 10), size = buffer.readUInt32LE(at + 20), local = buffer.readUInt32LE(at + 42);
+      const start = local + 30 + buffer.readUInt16LE(local + 26) + buffer.readUInt16LE(local + 28);
+      const bytes = buffer.subarray(start, start + size);
+      pieces.push((method === 8 ? inflateRawSync(bytes) : bytes).toString('utf8'));
+    }
+    return pieces.join('');
+  };
+  const Roles = mongoose.model('Role');
+  for (const role of ['Social Media Handler', 'Media Person']) {
+    const previous = await Roles.findOne({name: role}).lean();
+    const tag = role === 'Media Person' ? 'media' : 'handler';
+    const person = (await admin.post('/api/employees').send(employeeInput({name: 'Private Page ' + tag, email: 'private.page.' + tag + '@integration.test', role, password: 'PrivatePage@Test123'})).expect(201)).body;
+    const actor = request.agent(app);
+    await signIn(actor, {identifier: person.employeeCode, password: 'PrivatePage@Test123'});
+    const pages = await Record.create([
+      {module: 'facebook-pages', code: 'PRIVATE-' + tag + '-OWN', title: 'OwnedFacebookPage-' + tag, assignedTo: person._id, createdBy: peer._id, data: {status: 'active'}},
+      {module: 'facebook-pages', code: 'PRIVATE-' + tag + '-FOREIGN', title: 'ForeignFacebookPage-' + tag, assignedTo: peer._id, createdBy: person._id, data: {status: 'active', team: [person._id]}},
+      {module: 'facebook-pages', code: 'PRIVATE-' + tag + '-FREE', title: 'UnassignedFacebookPage-' + tag, createdBy: peer._id, data: {status: 'active'}}
+    ]);
+    try {
+      await Roles.updateOne({name: role}, {$addToSet: {read: {$each: ['facebook-pages','social-metrics']}, write: {$each: ['facebook-pages','social-metrics']}, manage: {$each: ['facebook-pages','social-metrics']}}});
+      const list = (await actor.get('/api/records/facebook-pages').expect(200)).body;
+      assert.equal(list.total, 1); assert.equal(list.rows[0]._id, String(pages[0]._id));
+      await actor.get('/api/records/facebook-pages/' + pages[0]._id).expect(200);
+      await actor.get('/api/records/facebook-pages/' + pages[1]._id).expect(404);
+      await actor.patch('/api/records/facebook-pages/' + pages[1]._id).send({status:'inactive'}).expect(404);
+      await actor.post('/api/records/facebook-pages/' + pages[1]._id + '/comments').send({text: 'Access attempt'}).expect(404);
+      const filtered = (await actor.get('/api/records/facebook-pages?employee=' + peer._id + '&search=FacebookPage').expect(200)).body;
+      assert.equal(filtered.total, 0);
+      assert.equal((await actor.get('/api/records/facebook-pages/summary').expect(200)).body.total, 1);
+      const options = (await actor.get('/api/records/social-metrics/accounts?employee=' + peer._id).expect(200)).body;
+      assert.ok(options.some(row => row._id === String(pages[0]._id)));
+      assert.ok(!options.some(row => row._id === String(pages[1]._id)));
+      await actor.post('/api/records/social-metrics').send({page: String(pages[1]._id), entryDate: today(), posts: 3}).expect(403);
+      const excel = await actor.get('/api/records/facebook-pages/export/excel').buffer(true).parse((response, done) => {
+        const chunks = [];
+        response.on('data', chunk => chunks.push(Buffer.from(chunk)));
+        response.on('end', () => done(null, Buffer.concat(chunks)));
+        response.on('error', done);
+      }).expect(200);
+      const contents = spreadsheetText(excel.body);
+      assert.ok(contents.includes(pages[0].code)); assert.ok(!contents.includes(pages[1].code)); assert.ok(!contents.includes(pages[2].code));
+      await admin.get('/api/records/facebook-pages/' + pages[1]._id).expect(200);
+      await Record.updateOne({_id: pages[0]._id}, {$set: {assignedTo: peer._id, createdBy: person._id}});
+      await actor.get('/api/records/facebook-pages/' + pages[0]._id).expect(404);
+    } finally {
+      await Roles.updateOne({name: role}, {$set: {read: previous.read, write: previous.write, manage: previous.manage}});
+      await Record.deleteMany({_id: {$in: pages.map(page => page._id)}});
+    }
+  }
 });

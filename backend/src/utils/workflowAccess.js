@@ -1,5 +1,7 @@
+import { removeOfficeNames } from './geofence.js';
 import { Role, User } from '../models/index.js';
 export async function upgradeWorkflowAccess() {
+  await removeOfficeNames();
   await User.updateMany({
     $and: [{
       shiftStart: {

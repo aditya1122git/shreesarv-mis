@@ -44,19 +44,33 @@ export async function captureSelfie(video, {
   if (!blob || !blob.size) throw new Error('The selfie could not be captured. Please retry.');
   return blob;
 }
-export function currentGps({secureContext=globalThis.isSecureContext,geolocation=globalThis.navigator?.geolocation}={}) {
+
+export function currentGps({secureContext=globalThis.isSecureContext, geolocation=globalThis.navigator?.geolocation, waitMs=12000, targetAccuracy=20}={}) {
   return new Promise((resolve, reject) => {
     if (!secureContext) return reject(Error('Camera and GPS require HTTPS or localhost. Open the MIS through your HTTPS domain.'));
     if (!geolocation) return reject(Error('GPS is unavailable in this browser.'));
-    geolocation.getCurrentPosition(position => resolve({
-      latitude: position.coords.latitude,
-      longitude: position.coords.longitude,
-      accuracy: position.coords.accuracy,
-      timestamp: position.timestamp
-    }), error => reject(Error(error.code === 1 ? 'Allow location permission to mark attendance.' : error.code === 3 ? 'GPS timed out. Retry outdoors with Location enabled.' : 'Unable to locate you. Turn on device Location and retry.')), {
-      enableHighAccuracy: true,
-      maximumAge: 0,
-      timeout: 20000
-    });
+    const options = {enableHighAccuracy: true, maximumAge: 0, timeout: 20000};
+    const message = error => Error(error.code === 1 ? 'Allow location permission to mark attendance.' : error.code === 3 ? 'GPS timed out. Retry outdoors with Location enabled.' : 'Unable to locate you. Turn on device Location and retry.');
+    const watching = Boolean(geolocation.watchPosition && geolocation.clearWatch);
+    let best, watchId, timer, settled = false;
+    const finish = error => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (watchId !== undefined) geolocation.clearWatch(watchId);
+      if (best && error?.code !== 1) resolve(best); else reject(error ? message(error) : Error('Unable to get a fresh location. Enable precise Location and Wi-Fi, then retry.'));
+    };
+    const receive = position => {
+      if (settled) return;
+      const {latitude, longitude, accuracy} = position.coords;
+      if (![latitude,longitude,accuracy,position.timestamp].every(Number.isFinite) || Math.abs(latitude)>90 || Math.abs(longitude)>180 || accuracy<0 || Date.now()-position.timestamp>60000 || position.timestamp-Date.now()>30000) return;
+      if (!best || accuracy < best.accuracy || accuracy === best.accuracy && position.timestamp > best.timestamp) best = {latitude, longitude, accuracy, timestamp: position.timestamp};
+      if (best.accuracy <= targetAccuracy || !watching) finish();
+    };
+    timer = setTimeout(() => finish(), waitMs);
+    if (watching) {
+      watchId = geolocation.watchPosition(receive, error => { if (error.code === 1 || !best) finish(error); }, options);
+      if (settled) geolocation.clearWatch(watchId);
+    } else geolocation.getCurrentPosition(receive, error => finish(error), options);
   });
 }
