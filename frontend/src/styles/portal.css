@@ -353,3 +353,51 @@ h2 { font-weight: 700; }
 .attendance-delete-icon{width:34px;height:34px;padding:7px;color:#e23948;background:#fff1f2;border:0}.attendance-delete-icon:hover{color:#b52131;background:#ffe0e5}.attendance-delete-dialog{max-width:460px;border-top:4px solid #0875e1}.attendance-delete-dialog .dialog-head{background:#edf5ff}.attendance-delete-symbol{width:48px;height:48px;display:grid;place-items:center;background:#e6f1ff;color:#086bd9;border-radius:14px;font-size:22px;margin-bottom:14px}.attendance-delete-dialog .dialog-actions .btn-primary{background:linear-gradient(110deg,#095bd4,#0798e8)}
 
 .phone-number-field{display:flex;align-items:stretch;border:1px solid #d1e0f5;border-radius:12px;overflow:hidden;background:#fbfcff}.phone-country-prefix{display:flex;align-items:center;padding:0 14px;background:#edf4ff;color:#173355;font-weight:600;border-right:1px solid #d1e0f5;flex-shrink:0}.phone-number-field>.form-control{border:0;border-radius:0;min-width:0;flex:1}.phone-number-field:focus-within{border-color:#0875e1;box-shadow:0 0 0 3px #0875e11a}.phone-number-field>.form-control:focus{box-shadow:none}.attendance-setup-row .form-label{min-height:1.5em}@media(max-width:650px){.attendance-setup-row .form-label{min-height:3em}}
+
+/* Full employee profiles, work timeline and YouTube */
+.platform-youtube { background: #ec2929; }
+.platform-card-youtube { border-top-color: #ec2929; }
+.social-platform-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.employee-profile-layout { display:grid; grid-template-columns:minmax(240px,.7fr) minmax(0,2fr); gap:24px; }
+.employee-profile-summary { padding:30px 24px; text-align:center; }
+.employee-profile-summary>.avatar { width:100px; height:100px; font-size:30px; margin:0 auto 18px; }
+.employee-profile-summary h2 { font-size:23px; margin-bottom:8px; }
+.employee-profile-summary .social-profile-links { justify-content:center; }
+.employee-detail-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:26px; gap:26px; }
+.employee-detail-fields small { display:block; color:#7186a3; margin-bottom:9px; }
+.employee-detail-fields strong { display:block; color:#173355; font-weight:500; overflow-wrap:anywhere; }
+.work-history-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; padding:22px 26px; }
+.work-history-stats>div { background:#eef4fd; border-radius:14px; padding:18px; }
+.work-history-stats small { color:#7186a3; display:block; }
+.work-history-stats strong { color:#086bd9; font-size:27px; }
+.work-history-tabs { display:flex; gap:8px; overflow:auto; padding:0 26px 18px; border-bottom:1px solid #e0eafa; }
+.work-history-tabs button { border:1px solid #dbe6f5; border-radius:10px; background:white; color:#48658b; padding:10px 14px; white-space:nowrap; font:inherit; font-size:13px; }
+.work-history-tabs button.active { background:#086bd9; border-color:#086bd9; color:white; }
+.work-history-tabs button span { margin-left:8px; opacity:.8; }
+.work-history-records { padding:22px 26px; max-height:640px; overflow:auto; }
+.work-history-record { display:flex; gap:16px; align-items:flex-start; border:1px solid #e0eafa; border-radius:15px; padding:20px; margin-bottom:14px; }
+.work-history-icon { background:#edf4ff; color:#086bd9; border-radius:12px; padding:14px; flex-shrink:0; }
+.work-history-record-main { flex:1; min-width:0; }
+.work-history-record-main>small { color:#7b8fa9; font-size:12px; display:block; margin-bottom:6px; }
+.work-history-record-main>a { display:block; font-size:17px; font-weight:600; color:#173355; text-decoration:none; }
+.work-history-record-main>a:hover { color:#086bd9; }
+.work-history-record-main>p { margin:8px 0; color:#7186a3; font-size:13px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.work-history-metrics { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+.work-history-metrics span { background:#f2f6fd; color:#57749b; padding:5px 8px; border-radius:7px; font-size:11px; }
+.work-history-record-actions { display:flex; align-items:flex-end; gap:12px; flex-direction:column; }
+.work-history-progress { display:flex; gap:10px; align-items:center; margin-top:10px; }
+.work-history-progress .progress { flex:1; height:6px; }
+@media(max-width:767px) {
+ .employee-profile-layout,.social-platform-grid { grid-template-columns:1fr; }
+ .employee-detail-fields { grid-template-columns:1fr; padding:20px; gap:20px; }
+ .work-history-stats { padding:18px; gap:8px; }
+ .work-history-stats>div { padding:10px; }
+ .work-history-stats small { font-size:10px; }
+ .work-history-stats strong { font-size:22px; }
+ .work-history-tabs { padding-left:18px; padding-right:18px; }
+ .work-history-records { padding:18px; }
+ .work-history-record { flex-wrap:wrap; padding:14px; gap:10px; }
+ .work-history-record-actions { flex-direction:row; align-items:center; width:100%; padding-left:50px; }
+}
+
+.employee-profile-summary .social-profile-links { max-height:360px; overflow:auto; }

@@ -47,10 +47,11 @@ const {
   loginLimit,
   captchaLimit,
   apiLimit,
-  attendanceDeleteLimit
+  attendanceDeleteLimit,
+  employeeUpdateLimit
 } = await import('../src/middleware/security.js');
 beforeEach(async () => {
-  for (const limiter of [loginLimit, captchaLimit, apiLimit, attendanceDeleteLimit]) for (const key of ['::ffff:127.0.0.1', '127.0.0.1', '::1']) await limiter.resetKey(key);
+  for (const limiter of [loginLimit, captchaLimit, apiLimit, attendanceDeleteLimit, employeeUpdateLimit]) for (const key of ['::ffff:127.0.0.1', '127.0.0.1', '::1']) await limiter.resetKey(key);
 });
 const gps = (extra = {}) => ({
   latitude: 25.6,
@@ -211,6 +212,7 @@ test('Authentication, employee counter, role isolation and private attendance', 
   assert.equal(employee.employeeCode, 'SIT002');
   assert.equal(employee.password, undefined);
   await admin.patch('/api/employees/' + employee._id).send({
+    confirmationPassword: adminPassword,
     status: 'archived'
   }).expect(200);
   peer = (await admin.post('/api/employees').send(employeeInput({
@@ -221,6 +223,7 @@ test('Authentication, employee counter, role isolation and private attendance', 
   })).expect(201)).body;
   assert.equal(peer.employeeCode, 'SIT003');
   await admin.patch('/api/employees/' + employee._id).send({
+    confirmationPassword: adminPassword,
     status: 'active'
   }).expect(200);
   const observer = (await admin.post('/api/employees').send(employeeInput({
@@ -529,11 +532,13 @@ test('Employee social profiles save atomically, stay scoped and preserve unrelat
   assert.equal((await handler.get('/api/employees/' + created._id + '/social-accounts').expect(200)).body.length, 3);
   await worker.get('/api/employees/' + created._id + '/social-accounts').expect(403);
   await admin.patch('/api/employees/' + created._id).send({
+    confirmationPassword: adminPassword,
     phone: '9876543210'
   }).expect(200);
   assert.equal((await admin.get('/api/employees/' + created._id + '/social-accounts')).body.length, 3);
   const before = await User.findById(created._id);
   await admin.patch('/api/employees/' + created._id).send({
+    confirmationPassword: adminPassword,
     name: 'Must roll back',
     socialAccounts: [{
       _id: String(new mongoose.Types.ObjectId()),
@@ -562,6 +567,7 @@ test('Employee social profiles save atomically, stay scoped and preserve unrelat
     status
   }));
   await admin.patch('/api/employees/' + created._id).send({
+    confirmationPassword: adminPassword,
     socialAccounts: retained
   }).expect(200);
   assert.equal((await handler.get('/api/records/social-accounts')).body.total, 2);
@@ -905,6 +911,7 @@ test('Returned profile rows can be edited directly and incomplete legacy account
   const profiles = (await admin.get('/api/employees/' + user._id + '/social-accounts').expect(200)).body;
   assert.ok(profiles.every(profile => profile.assignedTo === undefined && profile.client === undefined));
   await admin.patch('/api/employees/' + user._id).send({
+    confirmationPassword: adminPassword,
     socialAccounts: profiles
   }).expect(200);
   const incomplete = (await admin.post('/api/records/social-accounts').send({
@@ -918,6 +925,7 @@ test('Returned profile rows can be edited directly and incomplete legacy account
   assert.equal(projected.url, '');
   const version = (await User.findById(user._id)).tokenVersion;
   await admin.patch('/api/employees/' + user._id).send({
+    confirmationPassword: adminPassword,
     name: user.name,
     role: user.role,
     phone: '1234567890'
@@ -947,10 +955,12 @@ test('Employee profile social fields are restricted to Media Person and Social M
   assert.equal(media.socialAccounts.length, 1);
   const accountId = media.socialAccounts[0]._id;
   await admin.patch('/api/employees/' + media._id).send({
+    confirmationPassword: adminPassword,
     role: 'Employee'
   }).expect(200);
   assert.equal((await Record.findById(accountId)).archived, false);
   await admin.patch('/api/employees/' + media._id).send({
+    confirmationPassword: adminPassword,
     socialAccounts
   }).expect(400);
   await admin.post('/api/employees/bulk').send(employeeBatchInput({
@@ -1346,6 +1356,7 @@ test('Super Admin can update employee login IDs and emails without breaking inte
     priority: 'medium'
   }).expect(201)).body;
   const changed = (await admin.patch('/api/employees/' + person._id).send({
+    confirmationPassword: adminPassword,
     employeeCode: 'sit900',
     email: 'IDENTITY.AFTER@integration.test'
   }).expect(200)).body;
@@ -1371,11 +1382,13 @@ test('Super Admin can update employee login IDs and emails without breaking inte
     password: 'Abcd123!'
   });
   await admin.patch('/api/employees/' + person._id).send({
+    confirmationPassword: adminPassword,
     employeeCode: peer.employeeCode,
     name: 'Should roll back'
   }).expect(409);
   assert.equal((await User.findById(person._id)).name, person.name);
   await admin.patch('/api/employees/' + person._id).send({
+    confirmationPassword: adminPassword,
     email: 'admin@integration.test'
   }).expect(409);
   const next = (await admin.post('/api/employees').send(employeeInput({
@@ -1386,6 +1399,7 @@ test('Super Admin can update employee login IDs and emails without breaking inte
   })).expect(201)).body;
   assert.equal(next.employeeCode, 'SIT901');
   await admin.patch('/api/employees/' + next._id).send({
+    confirmationPassword: adminPassword,
     employeeCode: person.employeeCode
   }).expect(409);
   const hrPerson = await User.findOne({
@@ -1654,6 +1668,7 @@ test('Unused-account deletion verifies password, retires IDs, and retains employ
     _id: person._id
   }), null);
   await admin.patch('/api/employees/' + peer._id).send({
+    confirmationPassword: adminPassword,
     employeeCode: person.employeeCode
   }).expect(409);
   await admin.delete('/api/employees/' + employee._id).send({
@@ -2248,11 +2263,13 @@ test('Super Admin sets attendance radius or Anywhere when creating and editing e
   }))).expect(201)).body;
   assert.equal(anywhere.attendanceMode, 'anywhere');
   const updated = (await admin.patch('/api/employees/' + office._id).send({
+    confirmationPassword: adminPassword,
     attendanceRadius: 30
   }).expect(200)).body;
   assert.equal(updated.attendanceRadius, 30);
   assert.equal(updated.attendanceMode, 'office');
   const unchanged = (await admin.patch('/api/employees/' + office._id).send({
+    confirmationPassword: adminPassword,
     phone: '9876543210'
   }).expect(200)).body;
   assert.equal(unchanged.attendanceRadius, 30);
@@ -2260,6 +2277,7 @@ test('Super Admin sets attendance radius or Anywhere when creating and editing e
     attendanceRadius: 0
   }))).expect(400);
   await admin.patch('/api/employees/' + office._id).send({
+    confirmationPassword: adminPassword,
     attendanceMode: 'invalid'
   }).expect(400);
   const manager = (await admin.post('/api/employees').send(employeeInput({
@@ -2515,6 +2533,7 @@ test('Designation choices set the matching access role on create, edit and batch
   assert.equal(one.designation, 'Video Editor');
   assert.equal(one.role, 'Video Editor');
   const changed = (await admin.patch('/api/employees/' + one._id).send({
+    confirmationPassword: adminPassword,
     role: 'Media Person',
     designation: 'Other text'
   }).expect(200)).body;
@@ -2562,6 +2581,7 @@ test('SIT identity updates retain ownership, reserve retired IDs and skip reserv
     }
   });
   await admin.patch('/api/employees/' + person._id).send({
+    confirmationPassword: adminPassword,
     employeeCode: 'SIT990001'
   }).expect(200);
   const after = await User.findById(person._id).select('+password');
@@ -2570,6 +2590,7 @@ test('SIT identity updates retain ownership, reserve retired IDs and skip reserv
   assert.equal(String((await Record.findById(task._id)).assignedTo), person._id);
   assert.equal((await actor.get('/api/auth/me').expect(200)).body.employeeCode, 'SIT990001');
   await admin.patch('/api/employees/' + employee._id).send({
+    confirmationPassword: adminPassword,
     employeeCode: person.employeeCode
   }).expect(409);
   await mongoose.model('Counter').updateOne({
@@ -2580,6 +2601,7 @@ test('SIT identity updates retain ownership, reserve retired IDs and skip reserv
     }
   });
   await admin.patch('/api/employees/' + person._id).send({
+    confirmationPassword: adminPassword,
     employeeCode: 'SIT990002'
   }).expect(409);
   const next = (await admin.post('/api/employees').send(employeeInput({
@@ -2630,12 +2652,15 @@ test('Employee creation requires address, a ten-digit phone and an explicit nonn
   }).expect(201)).body;
   assert.equal(full.phone, '+919876543210');
   await admin.patch('/api/employees/' + created._id).send({
+    confirmationPassword: adminPassword,
     phone: '12345'
   }).expect(400);
   await admin.patch('/api/employees/' + created._id).send({
+    confirmationPassword: adminPassword,
     address: ''
   }).expect(400);
   const updated = (await admin.patch('/api/employees/' + created._id).send({
+    confirmationPassword: adminPassword,
     name: 'Required Details Preserved'
   }).expect(200)).body;
   assert.equal(updated.phone, created.phone);
@@ -2825,5 +2850,99 @@ test('Social employees cannot access other Facebook owners even with broad role 
       await Roles.updateOne({name: role}, {$set: {read: previous.read, write: previous.write, manage: previous.manage}});
       await Record.deleteMany({_id: {$in: pages.map(page => page._id)}});
     }
+  }
+});
+
+test('Super Admin employee updates require the acting administrator password before any changes', async () => {
+  const target = (await admin.post('/api/employees').send(employeeInput({name: 'Confirmed Update Target', email: 'confirmed.target@integration.test', role: 'Media Person', password: 'TargetOnly@Test123'})).expect(201)).body;
+  const before = await User.findById(target._id).select('+password').lean();
+  const Counter = mongoose.model('Counter'), Audit = mongoose.model('Audit');
+  const counterBefore = (await Counter.findById('employee')).value;
+  const auditBefore = await Audit.countDocuments({module:'employees',recordId:target._id,action:'Updated employee'});
+  const changes = {employeeCode: 'SIT888888', name: 'Should Not Save', email: 'should.not.save@integration.test', salary: 9999, socialAccounts: [{platform:'Instagram',username:'no_mutation',url:'https://instagram.com/no_mutation'}]};
+  await admin.patch('/api/employees/' + target._id).send(changes).expect(403);
+  await admin.patch('/api/employees/' + target._id).send({...changes, confirmationPassword:'TargetOnly@Test123'}).expect(403);
+  await admin.patch('/api/employees/' + target._id).send({...changes, confirmationPassword:'WrongAdmin@Test123'}).expect(403);
+  const unchanged = await User.findById(target._id).select('+password').lean();
+  for (const key of ['employeeCode','name','email','salary','password']) assert.equal(unchanged[key], before[key]);
+  assert.equal((await Counter.findById('employee')).value, counterBefore);
+  assert.equal(await Record.countDocuments({module:'social-accounts',assignedTo:target._id}),0);
+  assert.equal(await Audit.countDocuments({module:'employees',recordId:target._id,action:'Updated employee'}),auditBefore);
+  const saved = (await admin.patch('/api/employees/' + target._id).send({name:'Confirmed Update Saved',address:'Confirmed address',confirmationPassword:adminPassword}).expect(200)).body;
+  assert.equal(saved.name,'Confirmed Update Saved'); assert.equal(saved.address,'Confirmed address');
+  assert.equal(saved.confirmationPassword,undefined); assert.equal(saved.password,undefined);
+  assert.equal((await User.collection.findOne({_id:before._id})).confirmationPassword,undefined);
+  const audits = await Audit.find({module:'employees',recordId:target._id}).lean();
+  assert.ok(!JSON.stringify(audits).includes(adminPassword));
+});
+test('Super Admin must confirm their own employee edits and failed confirmations are rate limited', async () => {
+  const me = (await admin.get('/api/auth/me').expect(200)).body;
+  await admin.patch('/api/employees/' + me._id).send({name:me.name}).expect(403);
+  await admin.patch('/api/employees/' + me._id).send({name:me.name,confirmationPassword:adminPassword}).expect(200);
+  await employeeUpdateLimit.resetKey('::ffff:127.0.0.1');
+  await employeeUpdateLimit.resetKey('127.0.0.1');
+  await employeeUpdateLimit.resetKey('::1');
+  for(let i=0;i<5;i++) await admin.patch('/api/employees/' + me._id).send({name:'Blocked attempt',confirmationPassword:'WrongPassword@Test123'}).expect(403);
+  await admin.patch('/api/employees/' + me._id).send({name:'Blocked attempt',confirmationPassword:adminPassword}).expect(429);
+  assert.equal((await User.findById(me._id)).name,me.name);
+});
+
+test('Full employee profiles preserve directory privacy and work-history access', async () => {
+  const person = (await admin.post('/api/employees').send(employeeInput({name:'Profile Page Employee',email:'profile.page@integration.test',role:'Employee',password:'ProfilePage@Test123'})).expect(201)).body;
+  const detail = (await admin.get('/api/employees/' + person._id).expect(200)).body;
+  assert.equal(detail.employeeCode, person.employeeCode); assert.equal(detail.email, person.email); assert.equal(detail.password, undefined);
+  await worker.get('/api/employees/' + person._id).expect(403);
+  const monitored = (await monitor.get('/api/employees/' + person._id).expect(200)).body;
+  for (const key of ['email','phone','address','salary','leaveBalance','password']) assert.equal(monitored[key],undefined);
+  await admin.get('/api/employees/invalid').expect(400);
+  await admin.get('/api/employees/' + new mongoose.Types.ObjectId()).expect(404);
+  const task = (await admin.post('/api/records/tasks').send({title:'Profile work history task',assignedTo:person._id,priority:'medium',status:'in_progress',progress:35}).expect(201)).body;
+  const work = (await admin.get('/api/work-monitoring/employees/' + person._id).expect(200)).body;
+  assert.ok(work.find(group => group.module === 'tasks').rows.some(row => row._id === task._id && row.data.progress === 35 && row.updatedAt));
+});
+test('YouTube account metrics support decimal watch time, split comments and ownership in single and bulk entry', async () => {
+  const { socialProfileUrl, socialFieldsForPlatform } = await import('../../shared/modules.js');
+  assert.equal(socialProfileUrl('YouTube','@test.channel',''), 'https://www.youtube.com/@test.channel');
+  const fields = socialFieldsForPlatform('YouTube').map(([key])=>key);
+  assert.ok(fields.includes('watchTimeHours')); assert.ok(!fields.includes('reposts')); assert.ok(!fields.includes('quotes')); assert.ok(!fields.includes('comments'));
+  const person = (await admin.post('/api/employees').send(employeeInput({name:'YouTube Creator',email:'youtube.creator@integration.test',role:'Social Media Handler',password:'YouTubeCreator@Test123',socialAccounts:[{platform:'YouTube',username:'shreesarv_test',url:'https://www.youtube.com/@shreesarv_test'}]})).expect(201)).body;
+  assert.equal(person.socialAccounts[0].platform,'YouTube');
+  const account = person.socialAccounts[0]._id, actor = request.agent(app);
+  await signIn(actor,{identifier:person.employeeCode,password:'YouTubeCreator@Test123'});
+  assert.ok((await actor.get('/api/records/social-metrics/accounts').expect(200)).body.some(row=>row._id===account&&row.platform==='YouTube'));
+  const input={account,entryDate:today(),posts:2,followers:500,followersGained:15,subscribersLost:2,views:1000,watchTimeHours:12.75,averageViewDurationSeconds:82.5,uniqueViewers:300,likes:90,positiveComments:11,negativeComments:3,shares:6};
+  const created=(await actor.post('/api/records/social-metrics').send(input).expect(201)).body;
+  assert.equal(created.data.comments,14);assert.equal(created.data.watchTimeHours,12.75);assert.equal(created.assignedTo,person._id);
+  const summary=(await actor.get('/api/records/social-metrics/summary?platform=YouTube').expect(200)).body;
+  const platform=summary.platforms.find(row=>row._id==='YouTube');
+  assert.equal(platform.views,1000);assert.equal(platform.positiveComments,11);assert.equal(platform.negativeComments,3);assert.equal(platform.watchTimeHours,12.75);assert.equal(platform.followers,500);
+  const patched=(await actor.patch('/api/records/social-metrics/'+created._id).send({positiveComments:5}).expect(200)).body;
+  assert.equal(patched.data.negativeComments,3);assert.equal(patched.data.comments,8);
+  await actor.patch('/api/records/social-metrics/'+created._id).send({positiveComments:1e12,negativeComments:1e12}).expect(400);
+  const work=(await admin.get('/api/work-monitoring/employees/'+person._id).expect(200)).body;
+  assert.ok(work.find(group=>group.module==='social-metrics').rows.some(row=>row._id===created._id&&row.data.views===1000));
+  for(const key of ['reposts','quotes','reach','engagements']) await actor.post('/api/records/social-metrics').send({...input,[key]:0}).expect(400);
+  await actor.post('/api/records/social-metrics').send({...input,positiveComments:-1}).expect(400);
+  await actor.post('/api/records/social-metrics').send({...input,positiveComments:1.5}).expect(400);
+  await actor.post('/api/records/social-metrics').send({...input,uniqueViewers:2.5}).expect(400);
+  await actor.post('/api/records/social-metrics').send({...input,watchTimeHours:-1}).expect(400);
+  await actor.post('/api/records/social-metrics').send({...input,comments:99}).expect(400);
+  await worker.post('/api/records/social-metrics').send(input).expect(403);
+  const bulk=(await actor.post('/api/records/social-metrics/bulk').send({entryDate:today(),entries:[{account,views:200,watchTimeHours:0.75,positiveComments:2,negativeComments:1}]}).expect(201)).body;
+  assert.equal(bulk.rows[0].data.comments,3);assert.equal(bulk.rows[0].data.watchTimeHours,0.75);
+  await actor.get('/api/records/social-metrics/export/pdf?platform=YouTube').expect(200).expect('Content-Type',/pdf/);
+  await actor.get('/api/records/social-metrics/export/excel?platform=YouTube').expect(200).expect('Content-Type',/spreadsheetml/);
+});
+test('Legacy comment totals remain intact until classified and split comments work across existing platforms', async () => {
+  const person=(await admin.post('/api/employees').send(employeeInput({name:'Comment Metrics Employee',email:'comment.metrics@integration.test',role:'Media Person',password:'CommentMetrics@Test123'})).expect(201)).body;
+  const actor=request.agent(app); await signIn(actor,{identifier:person.employeeCode,password:'CommentMetrics@Test123'});
+  for(const platform of ['Facebook','Instagram','X']) {
+    const account=(await actor.post('/api/records/social-accounts').send({title:'Comment '+platform,platform,username:'comment_'+platform.toLowerCase(),status:'active'}).expect(201)).body;
+    const legacy=(await actor.post('/api/records/social-metrics').send({account:account._id,comments:12,entryDate:today()}).expect(201)).body;
+    const unchanged=(await actor.patch('/api/records/social-metrics/'+legacy._id).send({likes:5}).expect(200)).body;
+    assert.equal(unchanged.data.comments,12);assert.equal(unchanged.data.positiveComments,undefined);
+    const split=(await actor.patch('/api/records/social-metrics/'+legacy._id).send({positiveComments:5,negativeComments:2}).expect(200)).body;
+    assert.equal(split.data.comments,7);assert.equal(split.data.positiveComments,5);assert.equal(split.data.negativeComments,2);
+    await actor.patch('/api/records/social-metrics/'+legacy._id).send({watchTimeHours:2.5}).expect(400);
   }
 });

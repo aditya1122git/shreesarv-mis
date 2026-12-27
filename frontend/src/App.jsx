@@ -10,7 +10,7 @@ import OfficeAssistant from './components/OfficeAssistant.jsx';
 import { WorkMonitoring } from './components/WorkMonitoring.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import ModulePage from './pages/ModulePage.jsx';
-import Employees from './pages/Employees.jsx';
+import Employees, { EmployeeProfile } from './pages/Employees.jsx';
 import Attendance from './pages/Attendance.jsx';
 import { Roles, Profile, Notifications, AuditPage } from './pages/Settings.jsx';
 function Shell() {
@@ -44,7 +44,7 @@ function Shell() {
     '/notifications': 'Notifications',
     '/profile': 'My profile',
     '/audit': 'System activity'
-  }[location.pathname] || 'Workspace';
+  }[location.pathname] || (location.pathname.startsWith('/employees/') ? 'Employee profile' : 'Workspace');
   async function logout() {
     try {
       await api('/auth/logout', {
@@ -80,5 +80,5 @@ export default function App() {
   }, []);
   if (loading) return <Loading />;
   if (!user) return <Login onLogin={setUser} />;
-  return <AppProvider user={user} setUser={setUser}><BrowserRouter><Routes><Route element={<Shell />}><Route index element={<Dashboard />} /><Route path="modules/:module" element={<ModulePage />} /><Route path="employees" element={<Employees />} /><Route path="work-monitoring" element={<WorkMonitoring />} /><Route path="attendance" element={<Attendance />} /><Route path="roles" element={<Roles />} /><Route path="profile" element={<Profile />} /><Route path="notifications" element={<Notifications />} /><Route path="finance" element={<Finance />} /><Route path="audit" element={<AuditPage />} /><Route path="login" element={<Navigate to="/" replace />} /><Route path="*" element={<NotFound />} /></Route></Routes></BrowserRouter></AppProvider>;
+  return <AppProvider user={user} setUser={setUser}><BrowserRouter><Routes><Route element={<Shell />}><Route index element={<Dashboard />} /><Route path="modules/:module" element={<ModulePage />} /><Route path="employees" element={<Employees />} /><Route path="employees/:id" element={<EmployeeProfile />} /><Route path="work-monitoring" element={<WorkMonitoring />} /><Route path="attendance" element={<Attendance />} /><Route path="roles" element={<Roles />} /><Route path="profile" element={<Profile />} /><Route path="notifications" element={<Notifications />} /><Route path="finance" element={<Finance />} /><Route path="audit" element={<AuditPage />} /><Route path="login" element={<Navigate to="/" replace />} /><Route path="*" element={<NotFound />} /></Route></Routes></BrowserRouter></AppProvider>;
 }

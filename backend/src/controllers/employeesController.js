@@ -80,13 +80,19 @@ export const createEmployee = async (req, res) => {
 };
 export const updateEmployee = async (req, res) => {
   if (!isHR(req.user)) throw fail(403, 'HR access required.');
+  const { confirmationPassword, ...changes } = parse(z.object({confirmationPassword: z.string().min(1).max(128).optional()}).passthrough(), req.body);
+  if (isAdmin(req.user)) {
+    if (!confirmationPassword) throw fail(403, 'Enter your login password to confirm employee updates.');
+    const administrator = await User.findById(req.user._id).select('+password');
+    if (!administrator || !(await bcrypt.compare(confirmationPassword, administrator.password))) throw fail(403, 'Incorrect login password. Employee details were not updated.');
+  }
   const user = await User.findById(validId(req.params.id));
   if (!user) throw fail(404, 'Employee not found.');
   const data = parse(employeeSchema.omit({
     password: true
   }).extend({
     employeeCode: employeeCodeSchema.optional()
-  }).partial(), req.body);
+  }).partial(), changes);
   if (!isAdmin(req.user) && ('attendanceMode' in data || 'attendanceRadius' in data || 'shiftStart' in data || 'shiftEnd' in data)) throw fail(403, 'Only Super Admin can set attendance location access.');
   if (!isAdmin(req.user) && (data.employeeCode && data.employeeCode !== user.employeeCode || data.email && data.email !== user.email)) throw fail(403, 'Only Super Admin can update employee IDs or email addresses.');
   if (!isAdmin(req.user) && (data.role || user.role === 'Super Admin')) throw fail(403, 'Only Super Admin can change roles or administrator accounts.');
@@ -325,4 +331,13 @@ export const deleteUnusedEmployee = async (req, res) => {
   res.json({
     message: 'Unused employee account deleted. Its employee IDs remain retired.'
   });
+};
+
+export const getEmployee = async (req, res) => {
+  if (!isHR(req.user) && !isMonitor(req.user) && req.user.role !== 'Senior Manager') throw fail(403, 'Employee directory access required.');
+  const employee = await User.findById(validId(req.params.id));
+  if (!employee) throw fail(404, 'Employee not found.');
+  const data = publicUser(employee);
+  if (!isHR(req.user)) for (const key of ['salary','leaveBalance','address','phone','email']) delete data[key];
+  res.json((await attachEmployeeAccounts([data]))[0]);
 };

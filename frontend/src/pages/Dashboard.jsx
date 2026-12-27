@@ -5,8 +5,7 @@ import { api, money, day, label } from '../api.js';
 import { useApp } from '../context.jsx';
 import { modules } from '../../../shared/modules.js';
 import { Stat, Icon, Badge, Avatar, Loading, ErrorBox, Empty } from '../components/UI.jsx';
-import WorkspacePanels from '../components/WorkspacePanels.jsx';
-import PortalHero from '../components/PortalHero.jsx';
+import WorkspacePanels, { PortalHero } from '../components/WorkspacePanels.jsx';
 const colors = ['#0756c8', '#18a8ff', '#ff8a00', '#7399d2', '#a7c3e9'];
 export default function Dashboard() {
   const {

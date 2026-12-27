@@ -62,3 +62,12 @@ export const attendanceDeleteLimit = rateLimit({
     message: 'Too many attendance deletion attempts. Try again in 15 minutes.'
   }
 });
+
+export const employeeUpdateLimit = rateLimit({
+  ...options,
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  skip: req => req.user?.role !== 'Super Admin',
+  skipSuccessfulRequests: true,
+  message: {message: 'Too many employee update confirmation attempts. Try again in 15 minutes.'}
+});

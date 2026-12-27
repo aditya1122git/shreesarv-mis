@@ -1,8 +1,7 @@
-import PasswordInput from './PasswordInput.jsx';
 import { useEffect, useState } from 'react';
 import { api, today } from '../api.js';
 import { useApp } from '../context.jsx';
-import { Modal, PhoneInput, Icon, ErrorBox } from './UI.jsx';
+import { Modal, PhoneInput, Icon, ErrorBox, PasswordInput } from './UI.jsx';
 function password() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#';
   return 'Aa1!' + Array.from(crypto.getRandomValues(new Uint8Array(16)), value => chars[value % chars.length]).join('');

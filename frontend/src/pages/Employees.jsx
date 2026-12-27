@@ -1,5 +1,5 @@
-import DeleteEmployee from '../components/DeleteEmployee.jsx';
-import PasswordInput from '../components/PasswordInput.jsx';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { DeleteEmployee } from '../components/DeletionDialogs.jsx';
 import EmployeeBatch from '../components/EmployeeBatch.jsx';
 import { EmployeeWorkHistory } from '../components/WorkMonitoring.jsx';
 import { EmployeeSocialFields, SocialAccountLinks, emptySocialAccounts } from '../components/SocialProfiles.jsx';
@@ -7,8 +7,9 @@ import { employeeSocialRoles } from '../../../shared/modules.js';
 import { useEffect, useState } from 'react';
 import { api, money, day } from '../api.js';
 import { useApp } from '../context.jsx';
-import { PageHead, PhoneInput, Icon, Avatar, Badge, Stat, Modal, Loading, ErrorBox, Empty } from '../components/UI.jsx';
+import { PageHead, PhoneInput, Icon, Avatar, Badge, Stat, Modal, Loading, ErrorBox, Empty, PasswordInput, PasswordConfirmation } from '../components/UI.jsx';
 export default function Employees() {
+  const navigate = useNavigate();
   const {
       hr,
       admin,
@@ -22,11 +23,9 @@ export default function Employees() {
     [department, setDepartment] = useState(''),
     [status, setStatus] = useState(''),
     [form, setForm] = useState(null),
-    [selected, setSelected] = useState(null),
     [nextCode, setNextCode] = useState(''),
     [batch, setBatch] = useState(false),
-    [view, setView] = useState('table'),
-    [deleteTarget, setDeleteTarget] = useState(null);
+    [view, setView] = useState('cards');
   const allowed = hr || monitor || user.role === 'Senior Manager';
   function load() {
     api('/employees').then(setRows).catch(setError);
@@ -38,18 +37,12 @@ export default function Employees() {
   if (!allowed) return <Empty title="Access restricted" text="The staff directory is available to company management." />;
   const departments = [...new Set((rows || []).map(r => r.department).filter(Boolean))];
   const filtered = (rows || []).filter(r => (!department || r.department === department) && (!status || r.status === status) && `${r.name} ${r.email || ''} ${r.employeeCode} ${r.designation}`.toLowerCase().includes(search.toLowerCase()));
-  return <><PageHead eyebrow="PEOPLE & CULTURE" title="Employee Management" description="Manage employee records, departments, roles and employment status."><button className="btn btn-white" onClick={() => setView(value => value === 'table' ? 'cards' : 'table')}><Icon name={view === 'table' ? 'address-book' : 'table'} /> {view === 'table' ? 'Directory view' : 'Table view'}</button>{hr && <button className="btn btn-white" onClick={() => setBatch(true)}><Icon name="id-card" /> Bulk employee IDs</button>}{hr && <button className="btn btn-primary" onClick={() => setForm({})}><Icon name="user-plus" /> Add employee</button>}</PageHead><div className="stats-grid people-stats"><Stat title="Total employees" value={rows?.length} icon="users" detail="Everyone in your workspace" /><Stat title="Active employees" value={rows?.filter(r => r.status === 'active').length} icon="user-check" detail="Ready to make things happen" tone="blue" /><Stat title="Departments" value={departments.length} icon="sitemap" detail="Teams working as one" tone="amber" />{hr && <Stat title="Next employee ID" value={nextCode} icon="id-badge" detail="Generated automatically; never reused" tone="purple" />}</div><section className="panel"><div className="list-toolbar"><div className="list-search"><Icon name="magnifying-glass" /><input placeholder="Search by name, ID or designation…" aria-label="Search employees" value={search} onChange={e => setSearch(e.target.value)} /></div><select className="form-select filter-select" aria-label="Filter department" value={department} onChange={e => setDepartment(e.target.value)}><option value="">All departments</option>{departments.map(d => <option key={d}>{d}</option>)}</select><select className="form-select filter-select" aria-label="Filter employee status" value={status} onChange={e => setStatus(e.target.value)}><option value="">All statuses</option>{['active', 'on_leave', 'probation', 'archived', 'terminated'].map(value => <option key={value} value={value}>{value.replaceAll('_', ' ')}</option>)}</select></div>{error && <ErrorBox error={error} retry={load} />} {!rows && !error ? <Loading /> : filtered.length ? view === 'cards' ? <div className="staff-directory">{filtered.map(r => <article key={r._id}><Avatar name={r.name} employee={r} /><h3>{r.name}</h3><small>{r.employeeCode} - {r.role}</small><p>{r.department || 'Unassigned'}<br />{r.designation}</p><Badge value={r.status} /><SocialAccountLinks accounts={r.socialAccounts} /><div className="d-flex gap-2 mt-3"><button className="btn btn-white btn-sm" onClick={() => setSelected(r)}>View profile</button>{hr && <button className="btn btn-primary btn-sm" onClick={() => setForm(r)}>Edit</button>}</div></article>)}</div> : <div className="table-responsive"><table className="table align-middle"><thead><tr><th>EMPLOYEE</th><th>DEPARTMENT / DESIGNATION</th><th>ROLE</th><th>JOINED</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody>{filtered.map(r => <tr key={r._id}><td><div className="d-flex align-items-center gap-3"><Avatar name={r.name} employee={r} /><div><button className="record-title" onClick={() => setSelected(r)}>{r.name}</button><small className="d-block text-muted">{r.employeeCode}{r.email && ` · ${r.email}`}</small><SocialAccountLinks accounts={r.socialAccounts} /></div></div></td><td>{r.department || '—'}<small className="d-block text-muted">{r.designation}</small></td><td>{r.role}</td><td>{day(r.joiningDate)}</td><td><Badge value={r.status} /></td><td><button className="icon-btn" aria-label={`View ${r.name}`} onClick={() => setSelected(r)}><Icon name="arrow-up-right-from-square" /></button>{hr && <button className="icon-btn" aria-label={`Edit ${r.name}`} onClick={() => setForm(r)}><Icon name="pen" /></button>}</td></tr>)}</tbody></table></div> : rows && <Empty title="No matching employees" text="Try a different name or department." />}<div className="pagination-row"><span>{filtered.length} employees</span><span>Employee records are archived through their status.</span></div></section>{batch && <EmployeeBatch onClose={() => setBatch(false)} onSaved={() => {
+  return <><PageHead eyebrow="PEOPLE & CULTURE" title="Employee Management" description="Manage employee records, departments, roles and employment status."><button className="btn btn-white" onClick={() => setView(value => value === 'table' ? 'cards' : 'table')}><Icon name={view === 'table' ? 'address-book' : 'table'} /> {view === 'table' ? 'Directory view' : 'Table view'}</button>{hr && <button className="btn btn-white" onClick={() => setBatch(true)}><Icon name="id-card" /> Bulk employee IDs</button>}{hr && <button className="btn btn-primary" onClick={() => setForm({})}><Icon name="user-plus" /> Add employee</button>}</PageHead><div className="stats-grid people-stats"><Stat title="Total employees" value={rows?.length} icon="users" detail="Everyone in your workspace" /><Stat title="Active employees" value={rows?.filter(r => r.status === 'active').length} icon="user-check" detail="Ready to make things happen" tone="blue" /><Stat title="Departments" value={departments.length} icon="sitemap" detail="Teams working as one" tone="amber" />{hr && <Stat title="Next employee ID" value={nextCode} icon="id-badge" detail="Generated automatically; never reused" tone="purple" />}</div><section className="panel"><div className="list-toolbar"><div className="list-search"><Icon name="magnifying-glass" /><input placeholder="Search by name, ID or designation…" aria-label="Search employees" value={search} onChange={e => setSearch(e.target.value)} /></div><select className="form-select filter-select" aria-label="Filter department" value={department} onChange={e => setDepartment(e.target.value)}><option value="">All departments</option>{departments.map(d => <option key={d}>{d}</option>)}</select><select className="form-select filter-select" aria-label="Filter employee status" value={status} onChange={e => setStatus(e.target.value)}><option value="">All statuses</option>{['active', 'on_leave', 'probation', 'archived', 'terminated'].map(value => <option key={value} value={value}>{value.replaceAll('_', ' ')}</option>)}</select></div>{error && <ErrorBox error={error} retry={load} />} {!rows && !error ? <Loading /> : filtered.length ? view === 'cards' ? <div className="staff-directory">{filtered.map(r => <article key={r._id}><Avatar name={r.name} employee={r} /><h3>{r.name}</h3><small>{r.employeeCode} - {r.role}</small><p>{r.department || 'Unassigned'}<br />{r.designation}</p><Badge value={r.status} /><SocialAccountLinks accounts={r.socialAccounts} /><div className="d-flex gap-2 mt-3"><button className="btn btn-white btn-sm" onClick={() => navigate('/employees/' + r._id)}>View profile</button>{hr && <button className="btn btn-primary btn-sm" onClick={() => setForm(r)}>Edit</button>}</div></article>)}</div> : <div className="table-responsive"><table className="table align-middle"><thead><tr><th>EMPLOYEE</th><th>DEPARTMENT / DESIGNATION</th><th>ROLE</th><th>JOINED</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody>{filtered.map(r => <tr key={r._id}><td><div className="d-flex align-items-center gap-3"><Avatar name={r.name} employee={r} /><div><button className="record-title" onClick={() => navigate('/employees/' + r._id)}>{r.name}</button><small className="d-block text-muted">{r.employeeCode}{r.email && ` · ${r.email}`}</small><SocialAccountLinks accounts={r.socialAccounts} /></div></div></td><td>{r.department || '—'}<small className="d-block text-muted">{r.designation}</small></td><td>{r.role}</td><td>{day(r.joiningDate)}</td><td><Badge value={r.status} /></td><td><button className="icon-btn" aria-label={`View ${r.name}`} onClick={() => navigate('/employees/' + r._id)}><Icon name="arrow-up-right-from-square" /></button>{hr && <button className="icon-btn" aria-label={`Edit ${r.name}`} onClick={() => setForm(r)}><Icon name="pen" /></button>}</td></tr>)}</tbody></table></div> : rows && <Empty title="No matching employees" text="Try a different name or department." />}<div className="pagination-row"><span>{filtered.length} employees</span><span>Employee records are archived through their status.</span></div></section>{batch && <EmployeeBatch onClose={() => setBatch(false)} onSaved={() => {
       load();
       notify('Employee batch saved.');
     }} />}{form && <EmployeeForm employee={form._id ? form : null} nextCode={nextCode} onClose={() => setForm(null)} onSaved={() => {
       load();
       notify('Employee saved.');
-    }} />}{selected && <Modal title={selected.name} onClose={() => setSelected(null)}><div className="employee-profile"><Avatar name={selected.name} employee={selected} /><h3>{selected.employeeCode}</h3><Badge value={selected.status} /></div><SocialAccountLinks accounts={selected.socialAccounts} /><div className="detail-grid">{['role', 'department', 'designation', 'email', 'phone', 'address', 'joiningDate'].filter(k => selected[k]).map(k => <div key={k}><small>{k === 'joiningDate' ? 'Joining date' : k}</small><div>{selected[k]}</div></div>)}{hr && <><div><small>Salary</small><div>{money(selected.salary)}</div></div><div><small>Leave balance</small><div>{Object.entries(selected.leaveBalance || {}).map(([k, v]) => `${k}: ${v}`).join(' · ')}</div></div></>}</div><EmployeeWorkHistory employeeId={selected._id} />{admin && selected._id !== user._id && <button className="btn btn-outline-danger mt-3" onClick={() => {
-        setDeleteTarget(selected);
-        setSelected(null);
-      }}>Delete unused account</button>}</Modal>}{deleteTarget && <DeleteEmployee employee={deleteTarget} onClose={() => setDeleteTarget(null)} onDeleted={() => {
-      load();
-      notify('Unused employee account deleted.');
     }} />}</>;
 }
 function EmployeeForm({
@@ -67,6 +60,7 @@ function EmployeeForm({
     [error, setError] = useState(null),
     [busy, setBusy] = useState(false),
     [reset, setReset] = useState(''),
+    [pending, setPending] = useState(null),
     [socialAccounts, setSocialAccounts] = useState(employee?.socialAccounts?.length ? employee.socialAccounts : emptySocialAccounts()),
     [photo, setPhoto] = useState(null),
     [socialDirty, setSocialDirty] = useState(false),
@@ -125,10 +119,19 @@ function EmployeeForm({
     if (employee) delete body.password;
     if (!body.joiningDate) delete body.joiningDate;
     if (employee && !admin) delete body.role;
+    if (employee && admin) {
+      setPending({body, photo});
+      setBusy(false);
+      return;
+    }
+    try {await saveEmployee(body, photo);} catch (error) {setError(error);}
+  }
+  async function saveEmployee(body, selectedPhoto, confirmationPassword) {
+    setBusy(true);
     try {
       const saved = await api('/employees' + (employee ? '/' + employee._id : ''), {
         method: employee ? 'PATCH' : 'POST',
-        body
+        body: {...body, ...(confirmationPassword ? {confirmationPassword} : {})}
       });
       if (saved._id === currentUser._id) setUser({
         ...currentUser,
@@ -136,9 +139,9 @@ function EmployeeForm({
         access: currentUser.access
       });
       let photoError;
-      if (photo) {
+      if (selectedPhoto) {
         const upload = new FormData();
-        upload.append('file', photo);
+        upload.append('file', selectedPhoto);
         try {
           await api('/employees/' + saved._id + '/photo', {
             method: 'POST',
@@ -152,10 +155,11 @@ function EmployeeForm({
       onClose();
       if (photoError) notify('Employee saved, but photo upload failed: ' + photoError);
     } catch (err) {
-      setError(err);
       setBusy(false);
+      throw err;
     }
   }
+  if (pending) return <PasswordConfirmation title="Confirm employee updates" onClose={() => setPending(null)} onConfirm={password => saveEmployee(pending.body, pending.photo, password)}><p>Save changes for <strong>{employee.name}</strong> ({employee.employeeCode})?</p></PasswordConfirmation>;
   return <Modal title={employee ? 'Edit employee' : `Add employee · ${nextCode}`} onClose={onClose} wide>{error && <ErrorBox error={error} />}<form onSubmit={submit}>{employee && admin && <div className="mb-3"><label className="form-label" htmlFor="emp-code">Employee ID<span className="required" aria-hidden="true"> *</span></label><input id="emp-code" className="form-control" value={form.employeeCode} placeholder="SIT001" maxLength={12} required onChange={event => setForm({
           ...form,
           employeeCode: event.target.value.toUpperCase()
@@ -206,4 +210,31 @@ function EmployeeForm({
           setBusy(false);
         }
       }}><PasswordInput newPassword className="form-control" aria-label="New employee password" value={reset} minLength={8} maxLength={128} required placeholder="New password (8+ characters)" onChange={e => setReset(e.target.value)} /><button className="btn btn-white text-nowrap" disabled={busy}>Reset password</button></form></section>}</Modal>;
+}
+
+export function EmployeeProfile() {
+  const { id } = useParams(), navigate = useNavigate();
+  const { hr, admin, monitor, user, notify } = useApp();
+  const allowed = hr || monitor || user.role === 'Senior Manager';
+  const [employee, setEmployee] = useState(null), [error, setError] = useState(null), [editing, setEditing] = useState(false), [deleting, setDeleting] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setEmployee(null); setError(null);
+    if (allowed) api('/employees/' + id).then(row => active && setEmployee(row)).catch(error => active && setError(error));
+    return () => {active = false;};
+  }, [id, allowed]);
+  if (!allowed) return <Empty title="Access restricted" text="The staff directory is available to company management." />;
+  if (error) return <><Link className="btn btn-white mb-3" to="/employees"><Icon name="arrow-left" /> Employee directory</Link><ErrorBox error={error} /></>;
+  if (!employee) return <Loading />;
+  const fields = [['email','Email','envelope'],['phone','Phone','phone'],['department','Department','building'],['designation','Designation','briefcase'],['joiningDate','Joining date','calendar'],['address','Address','location-dot']];
+  return <>
+    <PageHead eyebrow="EMPLOYEE PROFILE" title={employee.name} description={employee.employeeCode + ' - ' + employee.role}><Link className="btn btn-white" to="/employees"><Icon name="arrow-left" /> Directory</Link>{hr && <button className="btn btn-primary" onClick={() => setEditing(true)}><Icon name="pen" /> Edit employee</button>}</PageHead>
+    <div className="employee-profile-layout"><aside className="panel employee-profile-summary"><Avatar name={employee.name} employee={employee} /><h2>{employee.name}</h2><p>{employee.employeeCode}</p><Badge value={employee.status} /><div className="mt-3"><strong>{employee.role}</strong><p className="text-muted">{employee.department || 'Unassigned department'}</p></div><SocialAccountLinks accounts={employee.socialAccounts} /></aside>
+      <section className="panel employee-profile-details"><div className="panel-head"><h2>Employee details</h2></div><div className="employee-detail-fields">{fields.map(([key,label,icon]) => <div key={key}><small><Icon name={icon} /> {label}</small><strong>{key === 'joiningDate' ? day(employee[key]) : employee[key] || '-'}</strong></div>)}{hr && <><div><small>Monthly salary</small><strong>{money(employee.salary)}</strong></div><div><small>Leave balance</small><strong>{Object.entries(employee.leaveBalance || {}).map(([key,value]) => key + ': ' + value).join(' / ') || '-'}</strong></div></>}</div></section>
+    </div>
+    <EmployeeWorkHistory employeeId={id} />
+    {admin && employee._id !== user._id && <section className="panel p-4 mt-4"><h3>Account management</h3><button className="btn btn-outline-danger" onClick={() => setDeleting(true)}>Delete unused account</button></section>}
+    {editing && <EmployeeForm employee={employee} onClose={() => setEditing(false)} onSaved={() => {api('/employees/' + id).then(setEmployee).catch(setError); notify('Employee saved.');}} />}
+    {deleting && <DeleteEmployee employee={employee} onClose={() => setDeleting(false)} onDeleted={() => {notify('Unused employee account deleted.'); navigate('/employees');}} />}
+  </>;
 }

@@ -62,12 +62,11 @@ export async function assignedMetricAccounts(req) {
   }).filter(Boolean);
 }
 export async function prepareSocialMetric(req, input, existing) {
-  const source = {
-    ...input
-  };
+  let source = {...input};
   const hasReference = Boolean(source.account || source.page);
   if (!hasReference) {
     if (!existing) throw fail(400, 'Choose an account assigned by your administrator.');
+    source = normalizeDailyMetrics(source, existing.data.platform, existing);
     // Numeric edits keep historical snapshots even when the old account was archived.
     for (const key of ['title', 'platform', 'username', 'url', 'assignedTo']) delete source[key];
     return source;
@@ -102,6 +101,7 @@ export async function prepareSocialMetric(req, input, existing) {
   }))) throw fail(400, 'The selected account needs an active assigned employee.');
   const platform = key === 'page' ? 'Facebook' : reference.data.platform;
   if (source.platform && source.platform !== platform) throw fail(400, 'Selected social account does not match this platform.');
+  source = normalizeDailyMetrics(source, platform, existing);
   // Retain compatibility for older clients which submitted an account and a Page together.
   if (source.account && source.page) {
     const page = await Record.findOne({
@@ -124,4 +124,19 @@ export async function prepareSocialMetric(req, input, existing) {
     assignedTo: String(owner),
     entryDate: source.entryDate || existing?.data.entryDate || today()
   };
+}
+
+function normalizeDailyMetrics(source, platform, existing) {
+  const data = {...source};
+  if ('positiveComments' in data || 'negativeComments' in data) {
+    const positive = Number(data.positiveComments ?? existing?.data.positiveComments ?? 0);
+    const negative = Number(data.negativeComments ?? existing?.data.negativeComments ?? 0);
+    if (![positive,negative].every(value => Number.isSafeInteger(value) && value >= 0 && value <= 1e12)) throw fail(400, 'Comment counts must be nonnegative whole numbers.');
+    if (positive + negative > 1e12) throw fail(400, 'Total comments exceed the supported limit.');
+    if (data.comments !== undefined && Number(data.comments) !== positive + negative) throw fail(400, 'Total comments must equal positive plus negative comments.');
+    data.positiveComments = positive; data.negativeComments = negative; data.comments = positive + negative;
+  }
+  if (platform === 'YouTube' && ['reposts','quotes','reach','engagements'].some(key => key in data)) throw fail(400, 'YouTube daily data does not support reposts, quotes, reach or engagements.');
+  if (platform !== 'YouTube' && ['subscribersLost','watchTimeHours','averageViewDurationSeconds','uniqueViewers'].some(key => key in data)) throw fail(400, 'Choose a YouTube account for YouTube analytics fields.');
+  return data;
 }

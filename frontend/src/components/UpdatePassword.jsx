@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { api } from '../api.js';
 import { useApp } from '../context.jsx';
 import { PASSWORD_HELP } from '../../../shared/password.js';
-import { Modal, ErrorBox } from './UI.jsx';
-import PasswordInput from './PasswordInput.jsx';
+import { Modal, ErrorBox, PasswordInput } from './UI.jsx';
 export default function UpdatePassword({
   onClose
 }) {

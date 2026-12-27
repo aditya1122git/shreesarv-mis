@@ -1,3 +1,4 @@
+import { PASSWORD_MIN_LENGTH, PASSWORD_PATTERN, PASSWORD_HELP } from '../../../shared/password.js';
 import { useEffect, useRef, useState } from 'react';
 export const Icon = ({
   name,
@@ -116,4 +117,38 @@ export function PhoneInput({
 }) {
   const digits = String(value).replace(/^\+91/, '').replace(/\D/g, '').slice(0, 10);
   return <div className="phone-number-field"><span aria-hidden="true" className="phone-country-prefix">+91</span><input {...props} type="tel" inputMode="numeric" pattern="[0-9]{10}" minLength={10} maxLength={10} value={digits} onChange={event => onChange(event.target.value.replace(/\D/g, '').slice(0, 10))} /></div>;
+}
+
+export function PasswordInput({
+  newPassword = false,
+  className = 'form-control',
+  minLength,
+  type: unusedType,
+  ...props
+}) {
+  const [visible, setVisible] = useState(false);
+  return <div className="password-field"><input {...props} className={className} type={visible ? 'text' : 'password'} minLength={newPassword ? PASSWORD_MIN_LENGTH : minLength} maxLength={props.maxLength ?? 128} pattern={newPassword ? PASSWORD_PATTERN : props.pattern} title={newPassword ? PASSWORD_HELP : props.title} /><button type="button" className="password-visibility" disabled={props.disabled} aria-label={visible ? 'Hide password' : 'Show password'} aria-pressed={visible} aria-controls={props.id} onClick={() => setVisible(value => !value)}><i className={'fa-solid fa-' + (visible ? 'eye-slash' : 'eye')} aria-hidden="true" /></button></div>;
+}
+
+export function PasswordConfirmation({ title, children, onConfirm, onClose, confirmLabel = 'Confirm and save' }) {
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const close = () => {if (!busy) onClose();};
+  return <Modal title={title} onClose={close} className="password-confirmation-dialog">
+    <div className="attendance-delete-symbol"><Icon name="shield-halved" /></div>
+    {children}
+    {error && <ErrorBox error={error} />}
+    <form onSubmit={async event => {
+      event.preventDefault();
+      if (busy || !password) return;
+      setBusy(true); setError(null);
+      try { await onConfirm(password); }
+      catch (error) {setError(error); setPassword(''); setBusy(false);}
+    }}>
+      <label className="form-label" htmlFor="employee-confirm-password">Password<span className="required" aria-hidden="true"> *</span></label>
+      <PasswordInput id="employee-confirm-password" autoComplete="current-password" value={password} required disabled={busy} autoFocus onChange={event => setPassword(event.target.value)} />
+      <div className="dialog-actions"><button type="button" className="btn btn-light" disabled={busy} onClick={close}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy || !password}>{busy ? 'Saving...' : confirmLabel}</button></div>
+    </form>
+  </Modal>;
 }

@@ -4,7 +4,7 @@ import { preparePerformanceReview } from '../utils/performance.js';
 import { z } from 'zod';
 import { today } from '../utils/helpers.js';
 import { assignedMetricAccounts, prepareSocialMetric } from '../utils/socialMetrics.js';
-import { modules, recordPrefixes, videoEditorFields } from '../../../shared/modules.js';
+import { modules, recordPrefixes, videoEditorFields, socialPlatforms } from '../../../shared/modules.js';
 import { Record, User, Audit, Notification, nextCode } from '../models/index.js';
 import { fail, validId, audit } from '../utils/helpers.js';
 import { isAdmin, isMonitor, canRead, canManage, scope } from '../middleware/authorization.js';
@@ -88,7 +88,7 @@ function query(req) {
   };
   for (const field of ['category', 'mediaType']) if (req.query[field]) filter['data.' + field] = String(req.query[field]).slice(0, 100);
   if (req.query.recordId) filter._id = Record.schema.path('_id').cast(validId(String(req.query.recordId)));
-  if (req.query.platform) filter['data.platform'] = parse(z.enum(modules[req.module].fields.find(field => field.key === 'platform')?.options || ['Facebook', 'Instagram', 'X']), req.query.platform);
+  if (req.query.platform) filter['data.platform'] = parse(z.enum(modules[req.module].fields.find(field => field.key === 'platform')?.options || socialPlatforms), req.query.platform);
   if (req.query.employee && req.module === 'work-reports') filter.$and = [{
     $or: [{
       assignedTo: validId(String(req.query.employee))
@@ -576,6 +576,7 @@ export const getRecordSummary = async (req, res) => {
           $ifNull: ['$data.likes', 0]
         }
       },
+      ...Object.fromEntries(['positiveComments','negativeComments','subscribersLost','watchTimeHours'].map(key => [key, {$sum: {$ifNull: ['$data.' + key, 0]}}])),
       comments: {
         $sum: {
           $ifNull: ['$data.comments', 0]
@@ -622,7 +623,7 @@ export const getRecordSummary = async (req, res) => {
     }
   }]);
   const numeric = platforms.reduce((totals, row) => {
-    for (const key of ['posts', 'followersGained', 'reach', 'likes', 'comments', 'shares', 'views', 'quotes', 'reposts', 'videosDelivered', 'engagements']) totals[key] = (totals[key] || 0) + row[key];
+    for (const key of ['posts', 'followersGained', 'reach', 'likes', 'comments', 'positiveComments','negativeComments','subscribersLost','watchTimeHours','shares', 'views', 'quotes', 'reposts', 'videosDelivered', 'engagements']) totals[key] = (totals[key] || 0) + (row[key] || 0);
     return totals;
   }, {});
   const snapshots = req.module === 'social-metrics' ? await Record.aggregate([{

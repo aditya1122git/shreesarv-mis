@@ -1,4 +1,5 @@
-import { attendanceDeleteLimit } from '../middleware/security.js';
+import { getEmployee } from '../controllers/employeesController.js';
+import { attendanceDeleteLimit, employeeUpdateLimit } from '../middleware/security.js';
 import { Router } from 'express';
 import { wrap } from '../utils/helpers.js';
 import { upload } from '../middleware/upload.js';
@@ -11,9 +12,10 @@ router.get('/options', wrap(getEmployeeOptions));
 router.get('/next-code', wrap(getNextEmployeeCode));
 router.get('/', wrap(listEmployees));
 router.post('/', wrap(createEmployee));
+router.get('/:id', wrap(getEmployee));
 router.get('/:id/social-accounts', wrap(getEmployeeSocialAccounts));
 router.delete('/:id', attendanceDeleteLimit, wrap(deleteUnusedEmployee));
-router.patch('/:id', wrap(updateEmployee));
+router.patch('/:id', employeeUpdateLimit, wrap(updateEmployee));
 router.post('/:id/reset-password', wrap(resetEmployeePassword));
 router.post('/:id/photo', upload.single('file'), wrap(uploadEmployeePhoto));
 router.delete('/:id/photo', wrap(removeEmployeePhoto));

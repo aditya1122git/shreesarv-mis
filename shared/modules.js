@@ -33,8 +33,9 @@ const num = (key, label, max) => f(key, label, 'number', {
     max
   })
 });
+export const socialPlatforms = ['Facebook', 'Instagram', 'X', 'YouTube'];
 const platform = () => f('platform', 'Platform', 'select', {
-  options: ['Facebook', 'Instagram', 'X'],
+  options: socialPlatforms,
   required: true
 });
 export const modules = {
@@ -365,7 +366,8 @@ export function socialProfileUrl(platform, username, url) {
   const base = {
     Facebook: 'https://www.facebook.com/',
     Instagram: 'https://www.instagram.com/',
-    X: 'https://x.com/'
+    X: 'https://x.com/',
+    YouTube: 'https://www.youtube.com/@'
   }[platform];
   return base ? base + encodeURIComponent(handle) : '';
 }
@@ -409,3 +411,12 @@ export function attendanceOvertimeMinutes(row, now = Date.now()) {
   const stop = row.checkOut ? new Date(row.checkOut).getTime() : Number(now);
   return Math.max(0, Math.floor((stop - Math.max(shiftEnd, new Date(row.checkIn).getTime())) / 60000));
 }
+
+modules['social-metrics'].fields.push(num('positiveComments', '+ve Comments'), num('negativeComments', '-ve Comments'), num('subscribersLost', 'Subscribers lost'), num('watchTimeHours', 'Watch time (hours)'), num('averageViewDurationSeconds', 'Average view duration (seconds)'), num('uniqueViewers', 'Unique viewers'));
+export const socialMetricFields = [['posts','Posts'],['followers','Total followers'],['followersGained','Followers gained today'],['likes','Likes'],['positiveComments','+ve Comments'],['negativeComments','-ve Comments'],['shares','Shares'],['reach','Reach'],['engagements','Engagements'],['views','Views'],['quotes','Quotes'],['reposts','Reposts'],['subscribersLost','Subscribers lost'],['watchTimeHours','Watch time (hours)'],['averageViewDurationSeconds','Average view duration (seconds)'],['uniqueViewers','Unique viewers']];
+export const youtubeMetricKeys = ['posts','followers','followersGained','subscribersLost','views','watchTimeHours','averageViewDurationSeconds','uniqueViewers','likes','positiveComments','negativeComments','shares'];
+export function socialFieldsForPlatform(platform) {
+  if(platform === 'YouTube') return youtubeMetricKeys.map(key => [key, ({posts:'Videos published',followers:'Total subscribers',followersGained:'Subscribers gained'})[key] || socialMetricFields.find(field => field[0] === key)[1]]);
+  return socialMetricFields.filter(([key]) => !['subscribersLost','watchTimeHours','averageViewDurationSeconds','uniqueViewers'].includes(key) && (platform === 'X' ? key !== 'shares' : !['views','quotes','reposts'].includes(key)));
+}
+export const socialMetricStep = key => ['watchTimeHours','averageViewDurationSeconds'].includes(key) ? '0.01' : '1';

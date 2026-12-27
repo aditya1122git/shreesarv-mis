@@ -1,7 +1,7 @@
 import AttendanceDonut from '../components/AttendanceDonut.jsx';
 import { attendanceHours, attendanceDuration, attendanceOvertimeMinutes } from '../../../shared/modules.js';
 import OfficeLocationSettings from '../components/OfficeLocationSettings.jsx';
-import DeleteAttendance from '../components/DeleteAttendance.jsx';
+import { DeleteAttendance } from '../components/DeletionDialogs.jsx';
 import ManualAttendance from '../components/ManualAttendance.jsx';
 import Camera from '../components/AttendanceCamera.jsx';
 import { useEffect, useState } from 'react';

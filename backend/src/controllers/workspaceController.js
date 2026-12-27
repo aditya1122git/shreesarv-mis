@@ -146,7 +146,7 @@ export const getEmployeeWork = async (req, res) => {
   if (!(await User.exists({
     _id: id
   }))) throw fail(404, 'Employee not found.');
-  const modules = ['tasks', 'projects', 'work-reports', 'video-projects', 'video-logs', 'media-reports', 'social-posts'].filter(module => canRead(req.user, module));
+  const modules = ['tasks', 'projects', 'work-reports', 'video-projects', 'video-logs', 'media-reports', 'social-posts', 'social-metrics'].filter(module => canRead(req.user, module));
   const groups = await Promise.all(modules.map(async module => ({
     module,
     rows: await Record.find({
@@ -161,7 +161,7 @@ export const getEmployeeWork = async (req, res) => {
           'data.team': id
         }]
       }]
-    }).select('title code module assignedTo data.status data.progress data.deadline data.reportDate data.description data.tasksCompleted data.postsCreated data.postsPublished data.videosCompleted data.videosReceived data.videosEdited data.videosDelivered data.entryDate data.editingHours').sort({
+    }).select('title code module assignedTo updatedAt createdAt data.status data.progress data.deadline data.reportDate data.description data.tasksCompleted data.postsCreated data.postsPublished data.videosCompleted data.videosReceived data.videosEdited data.videosDelivered data.entryDate data.editingHours data.posts data.views data.watchTimeHours data.platform').sort({
       updatedAt: -1
     }).limit(100).lean()
   })));

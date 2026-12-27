@@ -1,7 +1,7 @@
 import VideoLogs from '../components/VideoLogs.jsx';
 import BulkDailyForm from '../components/BulkDailyForm.jsx';
 import PerformanceSummary from '../components/PerformanceSummary.jsx';
-import StudioRoster from '../components/StudioRoster.jsx';
+import { StudioRoster } from '../components/WorkMonitoring.jsx';
 import { useEffect, useState } from 'react';
 import ModuleInsights from '../components/ModuleInsights.jsx';
 import { useParams, useSearchParams, Link } from 'react-router-dom';
