@@ -401,3 +401,28 @@ h2 { font-weight: 700; }
 }
 
 .employee-profile-summary .social-profile-links { max-height:360px; overflow:auto; }
+
+.attendance-selfie-link { display:inline-flex; justify-content:center; align-items:center; width:28px; height:28px; margin-left:3px; padding:3px; border:0; border-radius:7px; background:#edf4ff; color:#086bd9; vertical-align:middle; }
+.attendance-selfie-link:hover { background:#dceaff; }
+.attendance-selfie-link:focus-visible { outline:2px solid #086bd9; outline-offset:2px; }
+.attendance-selfie-card { padding:16px; margin-top:16px; border:1px solid #dce6f4; border-radius:15px; background:#f7faff; }
+.attendance-selfie-card h3 { font-size:16px; margin:0; }
+.attendance-selfie-card img { display:block; width:100%; max-height:460px; object-fit:contain; border-radius:10px; margin-top:16px; }
+
+.employee-account-actions {display:flex;justify-content:flex-end;padding:0 28px 28px;}
+
+.social-username .input-group-text {background:#eef4fd;color:#173355;border-color:#d4e2f8;font-weight:600;min-width:46px;justify-content:center;}
+.social-username>.form-control {min-width:0;}
+
+.social-platform-picker {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;}
+.social-platform-option {position:relative;min-width:0;cursor:pointer;}
+.social-platform-choice {display:flex;flex-direction:column;align-items:center;gap:7px;padding:10px 4px;border:2px solid transparent;border-radius:14px;background:#f5f8fd;transition:border-color .15s,background .15s;}
+.social-platform-choice small {font-size:11px;color:#173355;font-weight:500;}
+.social-platform-option input:checked+.social-platform-choice {border-color:#0878e9;background:#eaf3ff;}
+.social-platform-option input:focus-visible+.social-platform-choice {outline:3px solid #92c6ff;outline-offset:2px;}
+.social-platform-option:hover .social-platform-choice {background:#eaf3ff;}
+
+.employee-social-summary {display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:10px 0;color:#6782a4;font-size:13px;}
+
+.btn-raised {margin-right:5px;box-shadow:4px 5px 0 #ff8a00;}
+.btn-raised:hover:not(:disabled) {transform:translateY(-2px);box-shadow:4px 7px 0 #ff8a00;}

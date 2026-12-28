@@ -330,7 +330,9 @@ export const updateRecord = async (req, res) => {
   if (req.module === 'social-accounts' && Object.hasOwn(req.body, 'assignedTo')) throw fail(400, 'Social account ownership is set when adding the account.');
   if (req.module === 'invoices' && row.payments.length || req.module === 'salaries' && row.paidAt) throw fail(409, 'Paid financial records cannot be edited. Add an adjustment record instead.');
   const previousRecipients = new Set([row.assignedTo, ...(row.data.team || []), row.data.escalatedTo].filter(Boolean).map(String));
-  let data = parse(recordSchema(req.module).partial(), clean(req.body));
+  const input = clean(req.body);
+  if (req.module === 'social-accounts' && req.body.description === '') input.description = '';
+  let data = parse(recordSchema(req.module).partial(), input);
   if (req.module === 'performance') data = await preparePerformanceReview(req, data, row);
   if (req.module === 'video-logs') {
     const prepared = await prepareVideoLog(req, data, row);

@@ -1,3 +1,19 @@
+// sessionStorage survives refresh and stays separate in independently opened tabs.
+// Only a random cookie selector lives here; authentication tokens stay HttpOnly.
+export function tabSession() {
+  let scope = sessionStorage.getItem('mis-tab-session');
+  if (!/^[a-f0-9]{32}$/.test(scope || '')) scope = beginTabSession();
+  return scope;
+}
+export function beginTabSession() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  const scope = Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
+  sessionStorage.setItem('mis-tab-session', scope);
+  return scope;
+}
+export function privateUrl(url) {
+  return '/api' + url + (url.includes('?') ? '&' : '?') + '__misTab=' + tabSession();
+}
 export async function api(url, options = {}) {
   const {
     body,
@@ -12,7 +28,8 @@ export async function api(url, options = {}) {
         ...(body && !(body instanceof FormData) ? {
           'Content-Type': 'application/json'
         } : {}),
-        ...options.headers
+        ...options.headers,
+        'X-MIS-Tab': tabSession()
       },
       body: body instanceof FormData ? body : body === undefined ? undefined : JSON.stringify(body)
     });
@@ -30,7 +47,8 @@ export async function api(url, options = {}) {
 }
 export async function download(url, name) {
   const response = await fetch('/api' + url, {
-    credentials: 'same-origin'
+    credentials: 'same-origin',
+    headers: {'X-MIS-Tab': tabSession()}
   });
   if (!response.ok) {
     let data = {};

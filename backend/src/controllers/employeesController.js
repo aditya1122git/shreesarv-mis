@@ -81,7 +81,8 @@ export const createEmployee = async (req, res) => {
 export const updateEmployee = async (req, res) => {
   if (!isHR(req.user)) throw fail(403, 'HR access required.');
   const { confirmationPassword, ...changes } = parse(z.object({confirmationPassword: z.string().min(1).max(128).optional()}).passthrough(), req.body);
-  if (isAdmin(req.user)) {
+  const personalDetails = Object.keys(changes).some(key => key !== 'socialAccounts');
+  if (isAdmin(req.user) && (personalDetails || confirmationPassword)) {
     if (!confirmationPassword) throw fail(403, 'Enter your login password to confirm employee updates.');
     const administrator = await User.findById(req.user._id).select('+password');
     if (!administrator || !(await bcrypt.compare(confirmationPassword, administrator.password))) throw fail(403, 'Incorrect login password. Employee details were not updated.');

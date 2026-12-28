@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '../api.js';
+import { api, beginTabSession } from '../api.js';
 import { Icon, ErrorBox } from '../components/UI.jsx';
 export default function Login({
   onLogin
@@ -30,6 +30,7 @@ export default function Login({
   useEffect(() => {
     if (!initialized.current) {
       initialized.current = true;
+      beginTabSession();
       refreshCaptcha();
     }
   }, [refreshCaptcha]);

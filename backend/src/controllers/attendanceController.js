@@ -8,14 +8,27 @@ import { Attendance, Leave, User, Notification, Audit } from '../models/index.js
 import { fail, validId, audit, today } from '../utils/helpers.js';
 import { isAdmin, isHR } from '../middleware/authorization.js';
 import { parse, date } from '../utils/validation.js';
-import { removePrivateFile } from '../utils/files.js';
+import { removePrivateFile, saveFile, sendPrivateImage } from '../utils/files.js';
 import { exportRows } from '../utils/reports.js';
-const attendanceView = row => row ? {
-  ...row.toObject(),
-  hours: attendanceHours(row),
-  overtimeMinutes: attendanceOvertimeMinutes(row),
-  inProgress: Boolean(row.checkIn && !row.checkOut && !row.manual)
-} : null;
+const attendanceView = (row, viewer) => {
+  if (!row) return null;
+  const data = row.toObject();
+  const selfies = isAdmin(viewer || {}) ? {'check-in': Boolean(data.selfieCheckIn), 'check-out': Boolean(data.selfieCheckOut)} : undefined;
+  for (const key of ['selfieCheckIn','selfieCheckOut','inPhoto','outPhoto']) delete data[key];
+  return {...data, selfies, hours: attendanceHours(row), overtimeMinutes: attendanceOvertimeMinutes(row), inProgress: Boolean(row.checkIn && !row.checkOut && !row.manual)};
+};
+async function persistAttendanceSelfie(req, save) {
+  let file;
+  if (req.user.role === 'Media Person') file = saveFile(req.file, {photo: true}).file;
+  try {
+    const row = await save(file);
+    if (!row) throw fail(409, 'Attendance changed before it could be saved. Please retry.');
+    return row;
+  } catch (error) {
+    if (file) await removePrivateFile(file);
+    throw error;
+  }
+}
 const personnel = req => isHR(req.user) ? {} : {
   employee: req.user._id
 };
@@ -35,9 +48,9 @@ function filters(req) {
   if (!q.date) q.date = today();
   return q;
 }
-export const listAttendance = async (req, res) => res.json((await Attendance.find(filters(req)).populate('employee', 'name employeeCode department').populate('correctedBy', 'name role employeeCode').sort({
+export const listAttendance = async (req, res) => res.json((await Attendance.find(filters(req)).select(isAdmin(req.user) ? '+selfieCheckIn +selfieCheckOut' : '').populate('employee', 'name employeeCode department').populate('correctedBy', 'name role employeeCode').sort({
   date: -1
-}).limit(3000)).map(attendanceView));
+}).limit(3000)).map(row => attendanceView(row, req.user)));
 export const getTodayAttendance = async (req, res) => res.json(attendanceView(await Attendance.findOne({
   employee: req.user._id,
   $or: [{
@@ -95,7 +108,9 @@ export const checkIn = async (req, res) => {
     },
     device: data.device
   };
-  const row = existing ? await Attendance.findOneAndUpdate({
+  const row = await persistAttendanceSelfie(req, async file => {
+    if (file) entry.selfieCheckIn = file;
+    return existing ? Attendance.findOneAndUpdate({
     _id: existing._id,
     deleting: {
       $ne: true
@@ -105,12 +120,13 @@ export const checkIn = async (req, res) => {
     $set: entry
   }, {
     returnDocument: 'after'
-  }) : await Attendance.create(entry);
+  }) : Attendance.create(entry);
+  });
   if (!row) {
     throw fail(409, 'Check-in could not be saved. The attendance record changed.');
   }
   await audit(req, 'Checked in', 'attendance', row._id);
-  res.status(201).json(row);
+  res.status(201).json(attendanceView(row, req.user));
 };
 export const checkOut = async (req, res) => {
   const existing = await Attendance.findOne({
@@ -128,7 +144,7 @@ export const checkOut = async (req, res) => {
   if (!existing) throw fail(409, 'Check in first, or you have already checked out.');
   const gps = await validateAttendanceGps(req);
   const now = new Date();
-  const row = await Attendance.findOneAndUpdate({
+  const row = await persistAttendanceSelfie(req, file => Attendance.findOneAndUpdate({
     _id: existing._id,
     deleting: {
       $ne: true
@@ -136,6 +152,7 @@ export const checkOut = async (req, res) => {
     checkOut: null
   }, {
     $set: {
+      ...(file ? {selfieCheckOut: file} : {}),
       checkOut: now,
       gpsCheckOut: gps,
       overtimeMinutes: attendanceOvertimeMinutes({
@@ -146,12 +163,12 @@ export const checkOut = async (req, res) => {
     }
   }, {
     returnDocument: 'after'
-  });
+  }));
   if (!row) {
     throw fail(409, 'Checkout could not be saved. The attendance record changed.');
   }
   await audit(req, 'Checked out', 'attendance', row._id);
-  res.json(row);
+  res.json(attendanceView(row, req.user));
 };
 export const exportAttendanceReport = async (req, res) => {
   const rows = await Attendance.find(filters(req)).populate('employee', 'name employeeCode').populate('correctedBy', 'name role employeeCode').sort({
@@ -384,7 +401,7 @@ export const deleteAttendance = async (req, res) => {
     }, {
       returnDocument: 'after',
       session
-    }).select('+inPhoto +outPhoto');
+    }).select('+inPhoto +outPhoto +selfieCheckIn +selfieCheckOut');
     if (!record) throw fail(404, 'Attendance record not found.');
     await Audit.create([{
       actor: req.user._id,
@@ -398,7 +415,7 @@ export const deleteAttendance = async (req, res) => {
     });
   });
   try {
-    await Promise.all([...new Set([record.get('inPhoto'), record.get('outPhoto')].filter(Boolean))].map(removePrivateFile));
+    await Promise.all([...new Set([record.get('inPhoto'), record.get('outPhoto'), record.get('selfieCheckIn'), record.get('selfieCheckOut')].filter(Boolean))].map(removePrivateFile));
   } catch {
     throw fail(503, 'Selfie cleanup could not finish. Retry this deletion to complete it.');
   }
@@ -512,4 +529,25 @@ export async function attendanceStats(req, res) {
   ]);
   const summary = summarizeAttendance({employees: eligible, records, leaves, from, to, asOf: today()});
   res.json({month: selectedDate ? undefined : month, date: selectedDate || undefined, ...summary, employees: users.map(({_id, name, employeeCode}) => ({_id, name, employeeCode}))});
+}
+
+const selfieFields = {'check-in':'selfieCheckIn', 'check-out':'selfieCheckOut'};
+async function findAttendanceSelfie(req) {
+  if (!isAdmin(req.user)) throw fail(403, 'Only Super Admin can access attendance selfies.');
+  const kind = parse(z.enum(['check-in','check-out']), req.params.kind), field = selfieFields[kind];
+  const row = await Attendance.findOne({_id: validId(req.params.id), deleting: {$ne: true}}).select('+' + field);
+  if (!row || !row.get(field)) throw fail(404, 'Attendance selfie not found.');
+  return {row, field, file: row.get(field), kind};
+}
+export async function viewAttendanceSelfie(req, res) {
+  const {file} = await findAttendanceSelfie(req);
+  return sendPrivateImage(res, file);
+}
+export async function deleteAttendanceSelfie(req, res) {
+  const {row, field, file, kind} = await findAttendanceSelfie(req);
+  await removePrivateFile(file);
+  const result = await Attendance.updateOne({_id: row._id, [field]: file, deleting: {$ne: true}}, {$unset: {[field]: ''}});
+  if (!result.modifiedCount) throw fail(409, 'Attendance changed. Refresh and try again.');
+  await audit(req, 'Deleted ' + kind + ' attendance selfie', 'attendance', row._id);
+  res.json({message: 'Selfie deleted.', kind});
 }

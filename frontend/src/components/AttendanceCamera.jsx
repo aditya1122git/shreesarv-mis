@@ -1,3 +1,4 @@
+import { useApp } from '../context.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { Modal, Icon, ErrorBox } from './UI.jsx';
@@ -8,6 +9,7 @@ export default function AttendanceCamera({
   onClose,
   onSaved
 }) {
+  const { user } = useApp();
   const videoRef = useRef(null),
     streamRef = useRef(null),
     generation = useRef(0),
@@ -232,10 +234,16 @@ export default function AttendanceCamera({
     setError(null);
     try {
       const gps = await locate();
-      const body = {
+      const data = {
         ...gps,
         device: navigator.userAgent.slice(0, 300)
       };
+      let body = data;
+      if (user.role === 'Media Person') {
+        body = new FormData();
+        body.append('gps', JSON.stringify(data));
+        body.append('selfie', file);
+      }
       await api('/attendance/' + kind, {
         method: 'POST',
         body
@@ -247,7 +255,7 @@ export default function AttendanceCamera({
       setBusy(false);
     }
   }
-  return <Modal title={kind === 'check-in' ? 'Start your workday' : 'Wrap up your workday'} onClose={onClose} className="attendance-selfie-dialog"><p className="text-muted selfie-intro">Allow location, place your face inside the outline and take a selfie.</p>{error && <ErrorBox error={error} />}<form onSubmit={submit}><div className="camera-box live-camera-box"><video ref={videoRef} autoPlay playsInline muted hidden={!!file} onLoadedData={() => {
+  return <Modal title={kind === 'check-in' ? 'Start your workday' : 'Wrap up your workday'} onClose={onClose} className="attendance-selfie-dialog"><p className="text-muted selfie-intro">Allow location, place your face inside the outline and take a selfie.{user.role === 'Media Person' && ' Your selfie will be saved for Super Admin review.'}</p>{error && <ErrorBox error={error} />}<form onSubmit={submit}><div className="camera-box live-camera-box"><video ref={videoRef} autoPlay playsInline muted hidden={!!file} onLoadedData={() => {
           setFrame({
             width: videoRef.current.videoWidth || 640,
             height: videoRef.current.videoHeight || 480

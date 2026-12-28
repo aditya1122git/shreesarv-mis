@@ -268,7 +268,7 @@ test('Authentication, employee counter, role isolation and private attendance', 
     title: 'Cannot write'
   }).expect(403);
   await monitor.get('/api/attendance').expect(403);
-  await worker.post('/api/attendance/check-in').attach('file', Buffer.from('MZnotajpeg'), 'fake.jpg').expect(400);
+  await worker.post('/api/attendance/check-in').attach('file', Buffer.from('MZnotajpeg'), 'fake.jpg').expect(403);
   const jpg = Buffer.from([255, 216, 255, 224, 0, 16, 74, 70, 73, 70, 255, 217]);
   const attendance = (await worker.post('/api/attendance/check-in').send(gps()).expect(201)).body;
   await worker.post('/api/attendance/check-in').send(gps()).expect(409);
@@ -967,7 +967,7 @@ test('Employee profile social fields are restricted to Media Person and Social M
     employees: [make('Unsupported Batch', 'unsupported.batch@integration.test', 'Accountant')]
   })).expect(400);
 });
-test('Attendance never accepts image uploads and removed selfie endpoints are unavailable', async () => {
+test('Non-media attendance rejects image uploads and legacy selfie endpoints remain unavailable', async () => {
   const person = (await admin.post('/api/employees').send(employeeInput({
     name: 'GPS Preview Employee',
     email: 'gps.preview@integration.test',
@@ -984,7 +984,7 @@ test('Attendance never accepts image uploads and removed selfie endpoints are un
     ...gps(),
     file: 'data:image/jpeg;base64,abc'
   }).expect(400);
-  await actor.post('/api/attendance/check-in').attach('file', Buffer.from('fake image'), 'selfie.jpg').expect(400);
+  await actor.post('/api/attendance/check-in').attach('file', Buffer.from('fake image'), 'selfie.jpg').expect(403);
   const row = (await actor.post('/api/attendance/check-in').send(gps()).expect(201)).body;
   assert.equal(row.inPhoto, undefined);
   assert.equal(row.outPhoto, undefined);
@@ -2853,7 +2853,7 @@ test('Social employees cannot access other Facebook owners even with broad role 
   }
 });
 
-test('Super Admin employee updates require the acting administrator password before any changes', async () => {
+test('Super Admin personal employee updates require the acting administrator password before any changes', async () => {
   const target = (await admin.post('/api/employees').send(employeeInput({name: 'Confirmed Update Target', email: 'confirmed.target@integration.test', role: 'Media Person', password: 'TargetOnly@Test123'})).expect(201)).body;
   const before = await User.findById(target._id).select('+password').lean();
   const Counter = mongoose.model('Counter'), Audit = mongoose.model('Audit');
@@ -2945,4 +2945,207 @@ test('Legacy comment totals remain intact until classified and split comments wo
     assert.equal(split.data.comments,7);assert.equal(split.data.positiveComments,5);assert.equal(split.data.negativeComments,2);
     await actor.patch('/api/records/social-metrics/'+legacy._id).send({watchTimeHours:2.5}).expect(400);
   }
+});
+
+test('Only Media Persons store new attendance selfies and only Super Admin can view or delete them', async () => {
+  const Attendance = mongoose.model('Attendance');
+  const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9X8AAAAASUVORK5CYII=', 'base64');
+  const person = (await admin.post('/api/employees').send(employeeInput({name:'Media Selfie User',email:'media.selfie@integration.test',role:'Media Person',password:'MediaSelfie@Test123',attendanceMode:'anywhere'})).expect(201)).body;
+  const actor = request.agent(app); await signIn(actor,{identifier:person.employeeCode,password:'MediaSelfie@Test123'});
+  const filesBefore = fs.readdirSync(tmp).sort();
+  await actor.post('/api/attendance/check-in').send(gps()).expect(400);
+  await actor.post('/api/attendance/check-in').field('gps',JSON.stringify(gps())).attach('selfie',Buffer.from('not an image'),'bad.jpg').expect(400);
+  await actor.post('/api/attendance/check-in').field('gps',JSON.stringify(gps({timestamp:1}))).attach('selfie',bytes,'selfie.png').expect(400);
+  await actor.post('/api/attendance/check-in').field('gps',JSON.stringify(gps())).attach('selfie',Buffer.alloc(5*1024*1024+1),'large.png').expect(413).expect(response=>assert.match(response.body.message,/5 MB/));
+  assert.deepEqual(fs.readdirSync(tmp).sort(),filesBefore);
+  const posted=(await actor.post('/api/attendance/check-in').field('gps',JSON.stringify(gps())).attach('selfie',bytes,'selfie.png').expect(201)).body;
+  assert.equal(posted.selfieCheckIn,undefined); assert.equal(posted.selfies,undefined);
+  const first=await Attendance.findById(posted._id).select('+selfieCheckIn').lean();
+  assert.ok(first.selfieCheckIn); assert.ok(fs.existsSync(path.join(tmp,first.selfieCheckIn)));
+  const own=(await actor.get('/api/attendance?date='+today()).expect(200)).body.find(row=>row._id===posted._id);
+  assert.equal(own.selfies,undefined); assert.equal(own.selfieCheckIn,undefined);
+  const listed=(await admin.get('/api/attendance?date='+today()).expect(200)).body.find(row=>row._id===posted._id);
+  assert.deepEqual(listed.selfies,{'check-in':true,'check-out':false}); assert.equal(listed.selfieCheckIn,undefined);
+  const url='/api/attendance/'+posted._id+'/selfie/check-in';
+  await request(app).get(url).expect(401);
+  await actor.get(url).expect(403); await worker.get(url).expect(403);
+  await actor.delete(url).expect(403);
+  const hrProfile=await User.findOne({email:'hr.operator@integration.test'}),hrActor=request.agent(app);
+  await signIn(hrActor,{identifier:hrProfile.employeeCode,password:'BatchPassword@Test123'});
+  await hrActor.get(url).expect(403); await hrActor.delete(url).expect(403);
+  const viewed=await admin.get(url).expect(200).expect('Content-Type','image/png');
+  assert.match(viewed.headers['content-disposition'],/^inline/); assert.match(viewed.headers['cache-control'],/private.*no-store/); assert.ok(viewed.body.equals(bytes));
+  await actor.post('/api/attendance/check-out').send(gps()).expect(400);
+  await actor.post('/api/attendance/check-out').field('gps',JSON.stringify(gps())).attach('selfie',bytes,'out.png').expect(200);
+  const both=await Attendance.findById(posted._id).select('+selfieCheckIn +selfieCheckOut').lean();
+  assert.ok(both.selfieCheckOut); assert.notEqual(both.selfieCheckIn,both.selfieCheckOut);
+  await admin.delete(url).expect(200); await admin.get(url).expect(404);
+  const remains=await Attendance.findById(posted._id).select('+selfieCheckIn +selfieCheckOut').lean();
+  assert.equal(remains.selfieCheckIn,undefined);assert.equal(remains.selfieCheckOut,both.selfieCheckOut);assert.deepEqual(remains.gpsCheckIn,both.gpsCheckIn);
+  assert.equal(fs.existsSync(path.join(tmp,both.selfieCheckIn)),false);
+  const outUrl='/api/attendance/'+posted._id+'/selfie/check-out';
+  await admin.get(outUrl).expect(200); await admin.delete(outUrl).expect(200);
+  const finished=(await admin.get('/api/attendance?date='+today()).expect(200)).body.find(row=>row._id===posted._id);
+  assert.deepEqual(finished.selfies,{'check-in':false,'check-out':false});assert.ok(finished.checkOut);
+  assert.deepEqual(fs.readdirSync(tmp).sort(),filesBefore);
+});
+test('Social handlers keep preview-only selfies while failed media saves and record deletions clean private files', async () => {
+  const Attendance=mongoose.model('Attendance');
+  const bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9X8AAAAASUVORK5CYII=','base64');
+  const make=async (tag,role)=>(await admin.post('/api/employees').send(employeeInput({name:'Selfie '+tag,email:'selfie.'+tag+'@integration.test',role,password:'SelfieRole@Test123',attendanceMode:'anywhere'})).expect(201)).body;
+  const handler=await make('handler','Social Media Handler'),person=await make('cleanup','Media Person');
+  const h=request.agent(app),m=request.agent(app);
+  for(const [actor,user] of [[h,handler],[m,person]]) await signIn(actor,{identifier:user.employeeCode,password:'SelfieRole@Test123'});
+  const before=fs.readdirSync(tmp).sort();
+  await h.post('/api/attendance/check-in').field('gps',JSON.stringify(gps())).attach('selfie',bytes,'selfie.png').expect(403);
+  await h.post('/api/attendance/check-in').send(gps()).expect(201);
+  assert.deepEqual(fs.readdirSync(tmp).sort(),before);
+  const failure=mock.method(Attendance,'create',async()=>{throw new Error('Simulated attendance save failure');});
+  try {await m.post('/api/attendance/check-in').field('gps',JSON.stringify(gps())).attach('selfie',bytes,'selfie.png').expect(500);} finally {failure.mock.restore();}
+  assert.deepEqual(fs.readdirSync(tmp).sort(),before);
+  const row=(await m.post('/api/attendance/check-in').field('gps',JSON.stringify(gps())).attach('selfie',bytes,'selfie.png').expect(201)).body;
+  await m.post('/api/attendance/check-out').field('gps',JSON.stringify(gps())).attach('selfie',bytes,'selfie.png').expect(200);
+  await admin.delete('/api/attendance/'+row._id).send({password:adminPassword}).expect(200);
+  assert.equal(await Attendance.exists({_id:row._id}),null);assert.deepEqual(fs.readdirSync(tmp).sort(),before);
+});
+
+
+test('Browser tabs keep separate HttpOnly sessions, CAPTCHA challenges and private resources in one cookie jar', async () => {
+  const password = 'TabSession@Test123';
+  const first = (await admin.post('/api/employees').send(employeeInput({name:'Tab First',email:'tab.first@integration.test',role:'Super Admin',password})).expect(201)).body;
+  const second = (await admin.post('/api/employees').send(employeeInput({name:'Tab Second',email:'tab.second@integration.test',role:'Employee',password})).expect(201)).body;
+  const browser = request.agent(app), a = crypto.randomBytes(16).toString('hex'), b = crypto.randomBytes(16).toString('hex');
+  const ca = await challenge(browser, {'X-MIS-Tab':a});
+  const cb = await challenge(browser, {'X-MIS-Tab':b});
+  assert.match(ca.setCookie, new RegExp('^mis_captcha_' + a + '='));
+  assert.match(cb.setCookie, new RegExp('^mis_captcha_' + b + '='));
+  const login = async (scope, user, captcha) => browser.post('/api/auth/login').set('X-MIS-Tab',scope).send({identifier:user.employeeCode,password,captchaId:captcha.id,captchaAnswer:captcha.answer}).expect(200);
+  const ra = await login(a, first, ca);
+  const rb = await login(b, second, cb);
+  const cookie = ra.headers['set-cookie'].find(value => value.startsWith('mis_session_'));
+  assert.match(cookie, new RegExp('^mis_session_' + a + '='));
+  assert.match(cookie, /; HttpOnly(?:;|$)/i); assert.match(cookie, /; SameSite=Strict(?:;|$)/i);
+  assert.equal(ra.body._id,first._id); assert.equal(rb.body._id,second._id);
+  for (let i=0;i<2;i++) {
+    assert.equal((await browser.get('/api/auth/me').set('X-MIS-Tab',a).expect(200)).body._id,first._id);
+    assert.equal((await browser.get('/api/auth/me').set('X-MIS-Tab',b).expect(200)).body._id,second._id);
+  }
+  // Native image requests use a selector in the URL; never a JWT or bearer token.
+  assert.equal((await browser.get('/api/auth/me?__misTab='+a).expect(200)).body._id,first._id);
+  await browser.get('/api/employees').set('X-MIS-Tab',a).expect(200);
+  await browser.get('/api/employees').set('X-MIS-Tab',b).expect(403);
+  const bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9X8AAAAASUVORK5CYII=','base64');
+  await browser.post('/api/employees/'+first._id+'/photo').set('X-MIS-Tab',a).attach('file',bytes,'tab.png').expect(200);
+  await browser.get('/api/employees/'+first._id+'/photo?__misTab='+a).expect(200).expect('Content-Type',/image\/png/);
+  await browser.get('/api/attendance/report/pdf?date='+today()).set('X-MIS-Tab',a).expect(200).expect('Content-Type',/application\/pdf/);
+  await browser.get('/api/auth/me').expect(401);
+  await browser.get('/api/auth/me').set('X-MIS-Tab',crypto.randomBytes(16).toString('hex')).expect(401);
+  await browser.get('/api/auth/me').set('X-MIS-Tab','invalid').expect(400);
+  await browser.get('/api/auth/me?__misTab='+b).set('X-MIS-Tab',a).expect(400);
+  await browser.get('/api/auth/me?__misTab[x]='+a).expect(400);
+  await browser.post('/api/auth/logout?__misTab='+a).set('X-MIS-Tab',a).expect(400);
+  // Neither renaming a cookie nor omitting its selector can impersonate another tab.
+  const token=cookie.split(';')[0].split('=')[1];
+  await request(app).get('/api/auth/me').set('X-MIS-Tab',b).set('Cookie','mis_session_'+b+'='+token).expect(401);
+  await request(app).get('/api/auth/me').set('Cookie','mis_session='+token).expect(401);
+  await browser.post('/api/auth/password').set('X-MIS-Tab',a).send({currentPassword:password,newPassword:'TabChanged@Test123'}).expect(200);
+  assert.equal((await browser.get('/api/auth/me').set('X-MIS-Tab',a).expect(200)).body._id,first._id);
+  assert.equal((await browser.get('/api/auth/me').set('X-MIS-Tab',b).expect(200)).body._id,second._id);
+  const out=await browser.post('/api/auth/logout').set('X-MIS-Tab',b).expect(200);
+  assert.ok(out.headers['set-cookie'].some(value=>value.startsWith('mis_session_'+b+'=;')));
+  await browser.get('/api/auth/me').set('X-MIS-Tab',b).expect(401);
+  assert.equal((await browser.get('/api/auth/me').set('X-MIS-Tab',a).expect(200)).body._id,first._id);
+  await browser.delete('/api/employees/'+first._id+'/photo').set('X-MIS-Tab',a).expect(200);
+});
+
+
+test('Employee account drafts save Facebook without usernames, preserve notes and enforce password and ownership', async () => {
+  const accounts=[
+    {platform:'Facebook',title:'First Page',url:'https://facebook.com/profile.php?id=integration-first',followers:10,status:'active',description:'First page notes'},
+    {platform:'Facebook',title:'Second Page',url:'https://facebook.com/profile.php?id=integration-second',followers:20,status:'active'},
+    {platform:'YouTube',title:'Creator Channel',username:'@creator_channel',url:'https://youtube.com/@creator_channel',followers:30,status:'active',description:'Creator channel notes'}
+  ];
+  const owner=(await admin.post('/api/employees').send(employeeInput({name:'Draft Account Owner',email:'draft.owner@integration.test',role:'Media Person',password:'DraftOwner@Test123',socialAccounts:accounts})).expect(201)).body;
+  assert.equal(owner.socialAccounts.length,3);
+  assert.equal(owner.socialAccounts[0].username,'');
+  assert.equal(owner.socialAccounts[2].username,'creator_channel');
+  assert.equal(owner.socialAccounts[0].description,'First page notes');
+  const updated=owner.socialAccounts.map(account=>({...account}));
+  updated[0].title='Updated First Page';updated[0].description='Updated notes';
+  updated.push({platform:'Facebook',title:'Third Page',url:'https://facebook.com/profile.php?id=integration-third',followers:0,status:'active'});
+  await admin.patch('/api/employees/'+owner._id).send({confirmationPassword:'Incorrect@Test123',socialAccounts:updated}).expect(403);
+  assert.equal((await admin.get('/api/employees/'+owner._id+'/social-accounts').expect(200)).body.length,3);
+  const saved=(await admin.patch('/api/employees/'+owner._id).send({confirmationPassword:adminPassword,socialAccounts:updated}).expect(200)).body;
+  assert.equal(saved.socialAccounts.length,4);assert.equal(saved.socialAccounts[0]._id,owner.socialAccounts[0]._id);
+  assert.equal(saved.socialAccounts[0].description,'Updated notes');assert.equal(saved.socialAccounts[2].description,'Creator channel notes');
+  const otherOwner=(await admin.post('/api/employees').send(employeeInput({name:'Different Page Owner',email:'draft.other@integration.test',role:'Social Media Handler',password:'DraftOther@Test123',socialAccounts:[{platform:'Facebook',title:'Different Page',url:'https://facebook.com/profile.php?id=integration-fourth'}]})).expect(201)).body;
+  assert.equal(otherOwner.socialAccounts.length,1);
+  await admin.post('/api/employees').send(employeeInput({name:'Forbidden Page Owner',email:'draft.forbidden@integration.test',role:'Media Person',password:'DraftOther@Test123',socialAccounts:[accounts[0]]})).expect(409);
+  assert.equal(await User.exists({email:'draft.forbidden@integration.test'}),null);
+  const duplicate=[...saved.socialAccounts,{platform:'Facebook',title:'Duplicate Page',url:accounts[0].url}];
+  await admin.patch('/api/employees/'+owner._id).send({confirmationPassword:adminPassword,socialAccounts:duplicate}).expect(400);
+  await admin.patch('/api/employees/'+owner._id).send({confirmationPassword:adminPassword,socialAccounts:[{platform:'Instagram',title:'Missing username',url:'https://instagram.com/missing'}]}).expect(400);
+  const clear=saved.socialAccounts.map(account=>({...account}));clear[0].description='';
+  assert.equal((await admin.patch('/api/employees/'+owner._id).send({confirmationPassword:adminPassword,socialAccounts:clear}).expect(200)).body.socialAccounts[0].description,'');
+});
+
+
+test('Social-account-only employee updates need no password; personal and mixed changes remain protected', async () => {
+  const target=(await admin.post('/api/employees').send(employeeInput({name:'Social Only Target',email:'social.only@integration.test',role:'Media Person',password:'SocialOnly@Test123'})).expect(201)).body;
+  const accounts=[{platform:'X',title:'Own X account',username:'@@own_x_account',url:'https://x.com/own_x_account',followers:10,status:'active'}];
+  const saved=(await admin.patch('/api/employees/'+target._id).send({socialAccounts:accounts}).expect(200)).body;
+  assert.equal(saved.socialAccounts.length,1);assert.equal(saved.socialAccounts[0].username,'own_x_account');assert.equal(saved.name,target.name);
+  const edited=saved.socialAccounts.map(account=>({...account,followers:20}));
+  const updated=(await admin.patch('/api/employees/'+target._id).send({socialAccounts:edited}).expect(200)).body;
+  assert.equal(updated.socialAccounts[0].followers,20);
+  for(const personal of [{name:'Unconfirmed Name'},{address:'Unconfirmed address'},{employeeCode:'SIT777777'},{email:'unconfirmed@integration.test'},{role:'Super Admin'}]) {
+    await admin.patch('/api/employees/'+target._id).send({...personal,socialAccounts:edited.map(account=>({...account,followers:999}))}).expect(403);
+  }
+  const stable=(await admin.get('/api/employees/'+target._id).expect(200)).body;
+  assert.equal(stable.name,target.name);assert.equal(stable.employeeCode,target.employeeCode);assert.equal(stable.socialAccounts[0].followers,20);
+  await worker.patch('/api/employees/'+target._id).send({socialAccounts:edited}).expect(403);
+  for (const key of ['::ffff:127.0.0.1', '127.0.0.1', '::1']) await employeeUpdateLimit.resetKey(key);
+  await admin.patch('/api/employees/'+target._id).send({name:'Confirmed Personal Name',confirmationPassword:adminPassword}).expect(200);
+  assert.equal((await admin.patch('/api/employees/'+target._id).send({socialAccounts:[]}).expect(200)).body.socialAccounts.length,0);
+});
+
+test('Employee-uploaded profile photos appear in the Super Admin directory and full profile while remaining private', async () => {
+  const target=(await admin.post('/api/employees').send(employeeInput({name:'Self Photo Employee',email:'self.photo@integration.test',role:'Employee',password:'SelfPhoto@Test123'})).expect(201)).body;
+  const actor=request.agent(app);await signIn(actor,{identifier:target.employeeCode,password:'SelfPhoto@Test123'});
+  const bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9X8AAAAASUVORK5CYII=','base64');
+  const saved=(await actor.post('/api/employees/'+target._id+'/photo').attach('file',bytes,'profile.png').expect(200)).body;
+  assert.ok(saved.photo);
+  const directory=(await admin.get('/api/employees').expect(200)).body;
+  assert.equal(directory.find(person=>person._id===target._id).photo,saved.photo);
+  assert.equal((await admin.get('/api/employees/'+target._id).expect(200)).body.photo,saved.photo);
+  const image=await admin.get('/api/employees/'+target._id+'/photo?v='+saved.photo).expect(200).expect('Content-Type',/image\/png/);
+  assert.ok(Buffer.isBuffer(image.body));assert.deepEqual(image.body,bytes);assert.match(image.headers['cache-control'],/private.*no-store/);
+  await request(app).get('/api/employees/'+target._id+'/photo').expect(401);
+  await worker.get('/api/employees/'+target._id+'/photo').expect(403);
+  const next=(await actor.post('/api/employees/'+target._id+'/photo').attach('file',bytes,'new-profile.png').expect(200)).body;
+  assert.notEqual(next.photo,saved.photo);
+  assert.equal((await admin.get('/api/employees/'+target._id).expect(200)).body.photo,next.photo);
+  await actor.delete('/api/employees/'+target._id+'/photo').expect(200);
+  assert.equal((await admin.get('/api/employees/'+target._id).expect(200)).body.photo,undefined);
+  await admin.get('/api/employees/'+target._id+'/photo').expect(404);
+});
+
+
+test('Saving an individual employee social account persists immediately without changing personal details or other accounts', async () => {
+  const owner=(await admin.post('/api/employees').send(employeeInput({name:'Immediate Save Owner',email:'immediate.owner@integration.test',role:'Media Person',password:'ImmediateSave@Test123'})).expect(201)).body;
+  const legacy=await Record.create({module:'social-accounts',code:'SOC-IMMEDIATE-LEGACY',title:'Legacy X account',data:{title:'Legacy X account',platform:'X',username:'legacy username with spaces',url:'https://x.com/legacy',followers:5,status:'active'},assignedTo:owner._id,createdBy:owner._id});
+  const created=(await admin.post('/api/records/social-accounts').send({title:'Immediate Facebook Page',platform:'Facebook',url:'https://facebook.com/profile.php?id=immediate-save',followers:10,status:'active',assignedTo:owner._id,description:'Original notes'}).expect(201)).body;
+  const saved=(await admin.patch('/api/records/social-accounts/'+created._id).send({title:'Updated Page',platform:'Facebook',url:'https://facebook.com/profile.php?id=immediate-save',followers:5400,status:'active',description:'Saved immediately'}).expect(200)).body;
+  assert.equal(saved.data.followers,5400);assert.equal(saved.title,'Updated Page');
+  const reloaded=(await admin.get('/api/employees/'+owner._id).expect(200)).body;
+  assert.equal(reloaded.name,owner.name);assert.equal(reloaded.employeeCode,owner.employeeCode);
+  assert.equal(reloaded.socialAccounts.find(account=>account._id===created._id).followers,5400);
+  assert.equal(reloaded.socialAccounts.find(account=>account._id===String(legacy._id)).username,'legacy username with spaces');
+  await admin.patch('/api/records/social-accounts/'+created._id).send({description:''}).expect(200);
+  assert.equal((await admin.get('/api/records/social-accounts/'+created._id).expect(200)).body.data.description,'');
+  const viewer=request.agent(app);await signIn(viewer,{identifier:owner.employeeCode,password:'ImmediateSave@Test123'});
+  assert.equal((await viewer.get('/api/records/social-accounts/'+created._id).expect(200)).body.data.followers,5400);
+  await viewer.patch('/api/records/social-accounts/'+created._id).send({assignedTo:employee._id}).expect(400);
+  await admin.patch('/api/employees/'+owner._id).send({name:'Unconfirmed Personal Change'}).expect(403);
+  assert.equal((await admin.get('/api/employees/'+owner._id).expect(200)).body.name,owner.name);
 });

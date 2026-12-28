@@ -10,11 +10,14 @@ export const employeeSocialAccountSchema = z.object({
   _id: id.optional(),
   platform: z.enum(socialPlatforms),
   title: z.string().trim().max(200).optional().default(''),
-  username: z.string().trim().transform(value => value.replace(/^@+/, '')).pipe(z.string().min(1).max(100).regex(/^[a-zA-Z0-9._-]+$/, 'Enter a username without spaces')),
+  username: z.string().trim().max(100).transform(value => value.replace(/^@+/, '')).optional().default(''),
+  description: z.string().max(10000).optional(),
   url: z.url().refine(value => /^https?:\/\//i.test(value), 'Only HTTP or HTTPS profile links are allowed'),
   followers: z.coerce.number().int().nonnegative().max(1e12).optional().default(0),
   status: z.enum(['active', 'inactive']).optional().default('active')
-}).strict();
+}).strict().superRefine((account, context) => {
+  if (account.platform !== 'Facebook' && !/^[a-zA-Z0-9._-]+$/.test(account.username)) context.addIssue({code: 'custom', path: ['username'], message: 'Enter a username without spaces'});
+});
 export const employeeSchema = z.object({
   name: z.string().trim().min(2).max(120),
   email: z.email().toLowerCase(),

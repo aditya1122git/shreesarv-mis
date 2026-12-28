@@ -39,6 +39,8 @@ export const Attendance = mongoose.model('Attendance', new Schema({
     type: String,
     select: false
   },
+  selfieCheckIn: {type: String, select: false},
+  selfieCheckOut: {type: String, select: false},
   gpsCheckIn: Schema.Types.Mixed,
   gpsCheckOut: Schema.Types.Mixed,
   location: {

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { sessionCookie } from './session.js';
 import { Captcha } from '../models/index.js';
 import { config } from '../config/index.js';
 import { fail } from './helpers.js';
@@ -50,7 +51,7 @@ const cookieOptions = req => ({
 });
 const digest = (id, answer) => crypto.createHmac('sha256', config.secret).update(`${id}:${answer.trim()}`).digest('hex');
 export async function issueCaptcha(req, res) {
-  const previous = req.cookies.mis_captcha;
+  const previous = req.cookies[sessionCookie(req, 'mis_captcha')];
   if (typeof previous === 'string' && /^[a-f0-9]{48}$/.test(previous)) await Captcha.deleteOne({
     _id: previous
   });
@@ -67,7 +68,7 @@ export async function issueCaptcha(req, res) {
   const lines = Array.from({ length: 7 }, () => `<path d="M${crypto.randomInt(260)} ${crypto.randomInt(80)} Q${crypto.randomInt(260)} ${crypto.randomInt(80)} ${crypto.randomInt(260)} ${crypto.randomInt(80)}" fill="none" stroke="${crypto.randomInt(2) ? '#bdd5f3' : '#f6cda1'}" stroke-width="1.5"/>`).join('');
   const letters = [...answer].map(drawGlyph).join('');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="260" height="80" viewBox="0 0 260 80"><rect width="260" height="80" rx="10" fill="#edf6ff"/>${letters}${lines}</svg>`;
-  res.cookie('mis_captcha', id, {
+  res.cookie(sessionCookie(req, 'mis_captcha'), id, {
     ...cookieOptions(req),
     maxAge: 5 * 60 * 1000
   });
@@ -78,8 +79,8 @@ export async function issueCaptcha(req, res) {
   });
 }
 export async function verifyCaptcha(req, res, id, answer) {
-  const cookieId = req.cookies.mis_captcha;
-  res.clearCookie('mis_captcha', cookieOptions(req));
+  const cookieId = req.cookies[sessionCookie(req, 'mis_captcha')];
+  res.clearCookie(sessionCookie(req, 'mis_captcha'), cookieOptions(req));
   // Atomic consumption works across API processes and prevents answer retries/replay.
   const challenge = typeof cookieId === 'string' ? await Captcha.findOneAndDelete({
     _id: cookieId

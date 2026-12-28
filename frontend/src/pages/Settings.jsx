@@ -3,7 +3,7 @@ import { MySocialAccounts } from '../components/SocialProfiles.jsx';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { modules } from '../../../shared/modules.js';
-import { api, day, label } from '../api.js';
+import { api, privateUrl, day, label } from '../api.js';
 import { useApp } from '../context.jsx';
 import { PageHead, Icon, Avatar, Badge, Loading, ErrorBox, Empty } from '../components/UI.jsx';
 export function Roles() {
@@ -141,7 +141,7 @@ export function Profile() {
           } finally {
             setBusy(false);
           }
-        }}>Remove photo</button>}{user.photo && <button className="btn btn-link" onClick={() => window.open('/api/employees/' + user._id + '/photo', '_blank', 'noopener')}>View your photo</button>}</aside><div><section className="panel form-panel"><h2>Personal details</h2><p className="text-muted">Your everyday details, in one place.</p><form onSubmit={async event => {
+        }}>Remove photo</button>}{user.photo && <button className="btn btn-link" onClick={() => window.open(privateUrl('/employees/' + user._id + '/photo'), '_blank', 'noopener')}>View your photo</button>}</aside><div><section className="panel form-panel"><h2>Personal details</h2><p className="text-muted">Your everyday details, in one place.</p><form onSubmit={async event => {
             event.preventDefault();
             if (!editingProfile) return;
             setBusy(true);

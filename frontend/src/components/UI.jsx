@@ -1,3 +1,4 @@
+import { privateUrl } from '../api.js';
 import { PASSWORD_MIN_LENGTH, PASSWORD_PATTERN, PASSWORD_HELP } from '../../../shared/password.js';
 import { useEffect, useRef, useState } from 'react';
 export const Icon = ({
@@ -13,8 +14,8 @@ export function Avatar({
   employee
 }) {
   const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [employee?.photo]);
-  return <span className={'avatar ' + (small ? 'avatar-sm' : '')}>{employee?.photo && !failed ? <img src={'/api/employees/' + employee._id + '/photo?v=' + encodeURIComponent(employee.photo)} alt={name} onError={() => setFailed(true)} /> : name.split(' ').slice(0, 2).map(s => s[0]).join('') || 'SS'}</span>;
+  useEffect(() => setFailed(false), [employee?._id, employee?.photo]);
+  return <span className={'avatar ' + (small ? 'avatar-sm' : '')}>{employee?.photo && !failed ? <img src={privateUrl('/employees/' + employee._id + '/photo?v=' + encodeURIComponent(employee.photo))} alt={name} onError={() => setFailed(true)} /> : name.split(' ').slice(0, 2).map(s => s[0]).join('') || 'SS'}</span>;
 }
 export function Loading() {
   return <div className="loading"><span className="spinner-border spinner-border-sm" /> Loading your workspace…</div>;
@@ -110,6 +111,10 @@ export function Confirm({
         }
       }}>{busy ? 'Working…' : 'Confirm'}</button></div></Modal>;
 }
+export function UsernameInput({ value = '', onChange, ...props }) {
+  return <div className="input-group social-username"><span className="input-group-text" aria-hidden="true">@</span><input {...props} type="text" className="form-control" value={String(value || '').replace(/^@+/, '')} maxLength={100} pattern="[^@\s]+" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="username" onChange={event => onChange(event.target.value.replace(/@/g, ''))} /></div>;
+}
+
 export function PhoneInput({
   value = '',
   onChange,

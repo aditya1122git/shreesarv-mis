@@ -1,3 +1,5 @@
+import { attendanceSelfieUpload } from '../middleware/upload.js';
+import { viewAttendanceSelfie, deleteAttendanceSelfie } from '../controllers/attendanceController.js';
 import { attendanceStats } from '../controllers/attendanceController.js';
 import { getLocationPolicy, saveOfficeLocation, saveUserRadius } from '../controllers/attendanceController.js';
 import { Router } from 'express';
@@ -15,8 +17,10 @@ router.put('/location-policy/:id', wrap(saveUserRadius));
 router.get('/', wrap(listAttendance));
 router.post('/manual', wrap(saveManualAttendance));
 router.get('/today', wrap(getTodayAttendance));
-router.post('/check-in', wrap(checkIn));
-router.post('/check-out', wrap(checkOut));
+router.post('/check-in', attendanceSelfieUpload, wrap(checkIn));
+router.post('/check-out', attendanceSelfieUpload, wrap(checkOut));
+router.get('/:id/selfie/:kind', wrap(viewAttendanceSelfie));
+router.delete('/:id/selfie/:kind', wrap(deleteAttendanceSelfie));
 router.delete('/:id', attendanceDeleteLimit, wrap(deleteAttendance));
 router.get('/report/:format', wrap(exportAttendanceReport));
 router.get('/leaves', wrap(listLeaveRequests));

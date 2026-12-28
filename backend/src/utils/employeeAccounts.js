@@ -6,7 +6,7 @@ export async function planEmployeeAccounts(accounts) {
   if (accounts === undefined) return undefined;
   const ids = accounts.map(account => account._id).filter(Boolean);
   if (new Set(ids).size !== ids.length) throw fail(400, 'A social account can appear only once.');
-  const handles = accounts.map(account => account.platform + ':' + account.username.toLowerCase());
+  const handles = accounts.map(account => account.platform + ':' + (account.platform === 'Facebook' ? account.url : account.username.toLowerCase()));
   if (new Set(handles).size !== handles.length) throw fail(400, 'Duplicate social username for this platform.');
   return Promise.all(accounts.map(async account => ({
     ...account,
@@ -28,6 +28,7 @@ export async function syncEmployeeAccounts(user, accounts, actor, session) {
       title,
       platform: account.platform,
       username: account.username,
+      ...(account.description !== undefined ? {description: account.description} : {}),
       url: account.url,
       followers: account.followers,
       status: account.status,
@@ -45,7 +46,9 @@ export async function syncEmployeeAccounts(user, accounts, actor, session) {
       });
     } else {
       const escaped = account.username.replace(/[\\^$.*+?()[\]{}|]/g, character => '\\' + character);
-      const match = await Record.findOne({module:'social-accounts',archived:false,'data.platform':account.platform,'data.username':{$regex:'^@?'+escaped+'$',$options:'i'}}).session(session);
+      const handleMatch = {'data.username': {$regex: '^@?' + escaped + '$', $options: 'i'}};
+      const identity = account.platform === 'Facebook' ? {$or: [{'data.url': account.url}, ...(account.username ? [handleMatch] : [])]} : handleMatch;
+      const match = await Record.findOne({module: 'social-accounts', archived: false, 'data.platform': account.platform, ...identity}).session(session);
       if(match) {
         if(match.assignedTo && String(match.assignedTo)!==String(user._id)) throw fail(409,'This social account already belongs to another employee.');
         if(match.assignedTo) throw fail(409,'This social account is already linked. Edit its existing row.');
@@ -95,6 +98,7 @@ export async function attachEmployeeAccounts(users) {
       title: account.title,
       platform: account.data.platform,
       username: account.data.username || '',
+      ...(account.data.description !== undefined ? {description: account.data.description} : {}),
       url: account.data.url || '',
       followers: account.data.followers || 0,
       status: account.data.status || 'active'

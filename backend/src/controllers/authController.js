@@ -5,7 +5,7 @@ import { applyEmployeeIdentity } from '../utils/employeeIdentity.js';
 import { z } from 'zod';
 import { User, Role } from '../models/index.js';
 import { fail, audit } from '../utils/helpers.js';
-import { session, publicUser } from '../utils/session.js';
+import { session, publicUser, sessionCookie } from '../utils/session.js';
 import { parse, password, employeeCodeSchema } from '../utils/validation.js';
 import { verifyCaptcha } from '../utils/captcha.js';
 export const signIn = async (req, res) => {
@@ -47,7 +47,7 @@ export const signOut = async (req, res) => {
       tokenVersion: 1
     }
   });
-  res.clearCookie('mis_session', {
+  res.clearCookie(sessionCookie(req), {
     path: '/'
   });
   res.json({
