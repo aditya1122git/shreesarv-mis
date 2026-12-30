@@ -1,6 +1,6 @@
 import { socialPlatforms, socialMetricFields, socialFieldsForPlatform, socialMetricStep } from '../../../shared/modules.js';
 export { socialMetricFields, socialFieldsForPlatform } from '../../../shared/modules.js';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, today } from '../api.js';
 import { Modal, Icon, ErrorBox, Loading } from './UI.jsx';
@@ -64,7 +64,7 @@ export default function SocialMetricForm({
     const body = {
       entryDate: form.entryDate,
       description: form.description,
-      commentLinks: form.commentLinks.map(link => link.trim()),
+      commentLinks: form.commentLinks.map(link => link.trim()).filter(Boolean),
       ...Object.fromEntries(socialFieldsForPlatform(selected?.platform || record?.data.platform || platformPreset).map(([field]) => [field, Number(form[field] || 0)]))
     };
     if (form.positiveComments === '' && form.negativeComments === '') {delete body.positiveComments; delete body.negativeComments;}
@@ -88,23 +88,64 @@ export default function SocialMetricForm({
           })} /></div>{(selected || historic) && <div className="col-12"><div className="metric-account-preview"><span className={'platform-badge platform-' + (selected?.platform || record.data.platform).toLowerCase()}><SocialPlatformIcon platform={selected?.platform || record.data.platform} /></span><div><strong>{selected?.title || record.title}</strong><small>{selected?.platform || record.data.platform}{selected?.assignedTo ? ' - ' + selected.assignedTo.employeeCode + ' - ' + selected.assignedTo.name : ''}</small>{(selected?.url || record?.data.url) && <a href={selected?.url || record.data.url} target="_blank" rel="noopener noreferrer">{selected?.username ? '@' + selected.username : record?.data.username ? '@' + record.data.username : 'Open profile'} <Icon name="arrow-up-right-from-square" /></a>}</div></div></div>}{socialFieldsForPlatform(selected?.platform || record?.data.platform || platformPreset).map(([field, title]) => <div className="col-md-6" key={field}><label className="form-label" htmlFor={'metric-' + field}>{title} <span className="required" aria-hidden="true">*</span></label><input id={'metric-' + field} className="form-control" type="number" min="0" max="1000000000000" step={socialMetricStep(field)} value={form[field]} required onChange={event => setForm({
             ...form,
             [field]: event.target.value
-          })} /></div>)}<CommentLinkFields prefix="metric" links={form.commentLinks} onChange={commentLinks => setForm(previous => ({...previous, commentLinks}))} /><div className="col-12">{record?.data.comments > 0 && record.data.positiveComments === undefined && record.data.negativeComments === undefined && <p className="text-muted">Existing comments: {record.data.comments} (not classified)</p>}<label className="form-label" htmlFor="metric-notes">Daily work notes</label><textarea id="metric-notes" className="form-control" rows={3} value={form.description} maxLength={10000} onChange={event => setForm({
+          })} /></div>)}<CommentLinkFields prefix="metric" links={form.commentLinks} onChange={changeLinks => setForm(previous => ({...previous, commentLinks: changeLinks(previous.commentLinks)}))} /><div className="col-12">{record?.data.comments > 0 && record.data.positiveComments === undefined && record.data.negativeComments === undefined && <p className="text-muted">Existing comments: {record.data.comments} (not classified)</p>}<label className="form-label" htmlFor="metric-notes">Daily work notes</label><textarea id="metric-notes" className="form-control" rows={3} value={form.description} maxLength={10000} onChange={event => setForm({
             ...form,
             description: event.target.value
           })} /></div></div><div className="dialog-actions"><button type="button" className="btn btn-light" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy || !selected && !historic}>{busy ? 'Saving...' : 'Save daily data'}</button></div></form>}</Modal>;
 }
 
 export function CommentLinkFields({ prefix, links, onChange }) {
+  const [locked, setLocked] = useState([]);
+  const inputs = useRef([]);
+  const focusIndex = useRef(null);
+
+  useEffect(() => {
+    if (focusIndex.current === null) return;
+    inputs.current[focusIndex.current]?.focus();
+    focusIndex.current = null;
+  }, [links.length, locked]);
+
+  function addLink() {
+    const last = links.length - 1;
+    if (!links[last].trim()) {
+      inputs.current[last]?.focus();
+      return;
+    }
+    for (let index = 0; index < links.length; index++) {
+      if (!inputs.current[index]?.reportValidity()) return;
+    }
+    setLocked(links.map(link => Boolean(link.trim())));
+    focusIndex.current = links.length;
+    onChange(previous => [...previous, '']);
+  }
+
+  function editLink(index) {
+    focusIndex.current = index;
+    setLocked(previous => previous.map((value, i) => i === index ? false : value));
+  }
+
+  function removeLink(index) {
+    setLocked(previous => previous.filter((_, i) => i !== index));
+    onChange(previous => previous.filter((_, i) => i !== index));
+  }
+
   return <fieldset className="col-12">
     <legend className="form-label fs-6">Comment Link <span className="required" aria-hidden="true">*</span></legend>
-    {links.map((link, index) => <div className="d-flex align-items-center gap-2 mb-2" key={index}>
-      <input id={prefix + "-comment-link-" + index} aria-label={"Comment link " + (index + 1)}
-        type="url" className="form-control" required maxLength={2048} placeholder="https://..."
-        value={link} onChange={event => onChange(links.map((value, i) => i === index ? event.target.value : value))} />
-      {links.length > 1 && <button type="button" className="icon-btn" aria-label={"Remove comment link " + (index + 1)}
-        onClick={() => onChange(links.filter((_, i) => i !== index))}><Icon name="trash" /></button>}
+    {links.map((link, index) => <div className="input-group mb-2" key={index}>
+      <input ref={element => { inputs.current[index] = element; }}
+        id={prefix + '-comment-link-' + index} aria-label={'Comment link ' + (index + 1)}
+        type="url" className="form-control" required={index === 0} readOnly={Boolean(locked[index])}
+        maxLength={2048} pattern="[Hh][Tt][Tt][Pp][Ss]?://.+" placeholder="https://..." value={link}
+        onChange={event => {
+          const value = event.target.value;
+          onChange(previous => previous.map((url, i) => i === index ? value : url));
+        }} />
+      {locked[index] ? <button type="button" className="btn btn-white" title="Edit link"
+        aria-label={'Edit comment link ' + (index + 1)} onClick={() => editLink(index)}><Icon name="xmark" /></button>
+        : links.length > 1 && <button type="button" className="btn btn-white"
+          aria-label={'Remove comment link ' + (index + 1)} onClick={() => removeLink(index)}><Icon name="trash" /></button>}
     </div>)}
-    <button type="button" className="btn btn-white btn-sm" onClick={() => onChange([...links, ""])}>
+    <button type="button" className="btn btn-white btn-sm" onClick={addLink}>
       <Icon name="plus" /> Add link
     </button>
   </fieldset>;
