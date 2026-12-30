@@ -22,6 +22,7 @@ export default function SocialMetricForm({
   const [form, setForm] = useState({
     entryDate: record?.data.entryDate || today(),
     description: record?.data.description || '',
+    commentLinks: record?.data.commentLinks?.length ? record.data.commentLinks : [record?.data.commentUrl || ''],
     ...Object.fromEntries(socialMetricFields.map(([field]) => [field, record?.data[field] ?? (record?.data.comments && ['positiveComments','negativeComments'].includes(field) ? '' : 0)]))
   });
   useEffect(() => {
@@ -63,6 +64,7 @@ export default function SocialMetricForm({
     const body = {
       entryDate: form.entryDate,
       description: form.description,
+      commentLinks: form.commentLinks.map(link => link.trim()),
       ...Object.fromEntries(socialFieldsForPlatform(selected?.platform || record?.data.platform || platformPreset).map(([field]) => [field, Number(form[field] || 0)]))
     };
     if (form.positiveComments === '' && form.negativeComments === '') {delete body.positiveComments; delete body.negativeComments;}
@@ -80,14 +82,30 @@ export default function SocialMetricForm({
       setBusy(false);
     }
   }
-  return <Modal title={record ? 'Edit Daily Social Data' : 'Add Daily Social Data'} wide onClose={onClose}><p className="text-muted">Select an assigned account and enter its daily results. Profile details are filled from the saved account.</p>{error && <ErrorBox error={error} />} {loading ? <Loading /> : <form onSubmit={submit}><div className="row g-3"><div className="col-md-8"><label className="form-label" htmlFor="metric-account">Account <span className="required">*</span></label><select id="metric-account" className="form-select" value={account} onChange={event => select(event.target.value)} required><option value="">Select assigned account</option>{historic && <option value={initial}>{record.title} - historical account</option>}{socialPlatforms.map(platform => <optgroup key={platform} label={platform}>{choices.filter(account => account.platform === platform).map(account => <option key={key(account)} value={key(account)}>{account.title}{account.username ? ' (@' + account.username + ')' : ''}{account.assignedTo ? ' - ' + account.assignedTo.employeeCode : ''}</option>)}</optgroup>)}</select>{!choices.length && !historic && <div className="alert alert-info mt-3">No {platformPreset || ''} accounts are assigned. Ask your administrator to add the social account to your employee profile.</div>}</div><div className="col-md-4"><label className="form-label" htmlFor="metric-date">Entry date <span className="required">*</span></label><input id="metric-date" type="date" className="form-control" value={form.entryDate} required onChange={event => setForm({
+  return <Modal title={record ? 'Edit Daily Social Data' : 'Add Daily Social Data'} wide onClose={onClose}><p className="text-muted">Select an assigned account and enter its daily results. Profile details are filled from the saved account.</p>{error && <ErrorBox error={error} />} {loading ? <Loading /> : <form onSubmit={submit}><div className="row g-3"><div className="col-md-8"><label className="form-label" htmlFor="metric-account">Account <span className="required">*</span></label><select id="metric-account" className="form-select" value={account} onChange={event => select(event.target.value)} required><option value="">Select Account</option>{historic && <option value={initial}>{record.title} - historical account</option>}{socialPlatforms.map(platform => <optgroup key={platform} label={platform}>{choices.filter(account => account.platform === platform).map(account => <option key={key(account)} value={key(account)}>{account.title}{account.username ? ' (@' + account.username + ')' : ''}{account.assignedTo ? ' - ' + account.assignedTo.employeeCode : ''}</option>)}</optgroup>)}</select>{!choices.length && !historic && <div className="alert alert-info mt-3">No {platformPreset || ''} accounts are assigned. Ask your administrator to add the social account to your employee profile.</div>}</div><div className="col-md-4"><label className="form-label" htmlFor="metric-date">Entry date <span className="required">*</span></label><input id="metric-date" type="date" className="form-control" value={form.entryDate} required onChange={event => setForm({
             ...form,
             entryDate: event.target.value
-          })} /></div>{(selected || historic) && <div className="col-12"><div className="metric-account-preview"><span className={'platform-badge platform-' + (selected?.platform || record.data.platform).toLowerCase()}><SocialPlatformIcon platform={selected?.platform || record.data.platform} /></span><div><strong>{selected?.title || record.title}</strong><small>{selected?.platform || record.data.platform}{selected?.assignedTo ? ' - ' + selected.assignedTo.employeeCode + ' - ' + selected.assignedTo.name : ''}</small>{(selected?.url || record?.data.url) && <a href={selected?.url || record.data.url} target="_blank" rel="noopener noreferrer">{selected?.username ? '@' + selected.username : record?.data.username ? '@' + record.data.username : 'Open profile'} <Icon name="arrow-up-right-from-square" /></a>}</div></div></div>}{socialFieldsForPlatform(selected?.platform || record?.data.platform || platformPreset).map(([field, title]) => <div className="col-md-6" key={field}><label className="form-label" htmlFor={'metric-' + field}>{title}</label><input id={'metric-' + field} className="form-control" type="number" min="0" max="1000000000000" step={socialMetricStep(field)} value={form[field]} onChange={event => setForm({
+          })} /></div>{(selected || historic) && <div className="col-12"><div className="metric-account-preview"><span className={'platform-badge platform-' + (selected?.platform || record.data.platform).toLowerCase()}><SocialPlatformIcon platform={selected?.platform || record.data.platform} /></span><div><strong>{selected?.title || record.title}</strong><small>{selected?.platform || record.data.platform}{selected?.assignedTo ? ' - ' + selected.assignedTo.employeeCode + ' - ' + selected.assignedTo.name : ''}</small>{(selected?.url || record?.data.url) && <a href={selected?.url || record.data.url} target="_blank" rel="noopener noreferrer">{selected?.username ? '@' + selected.username : record?.data.username ? '@' + record.data.username : 'Open profile'} <Icon name="arrow-up-right-from-square" /></a>}</div></div></div>}{socialFieldsForPlatform(selected?.platform || record?.data.platform || platformPreset).map(([field, title]) => <div className="col-md-6" key={field}><label className="form-label" htmlFor={'metric-' + field}>{title} <span className="required" aria-hidden="true">*</span></label><input id={'metric-' + field} className="form-control" type="number" min="0" max="1000000000000" step={socialMetricStep(field)} value={form[field]} required onChange={event => setForm({
             ...form,
             [field]: event.target.value
-          })} /></div>)}<div className="col-12">{record?.data.comments > 0 && record.data.positiveComments === undefined && record.data.negativeComments === undefined && <p className="text-muted">Existing comments: {record.data.comments} (not classified)</p>}<label className="form-label" htmlFor="metric-notes">Daily work notes</label><textarea id="metric-notes" className="form-control" rows={3} value={form.description} maxLength={10000} onChange={event => setForm({
+          })} /></div>)}<CommentLinkFields prefix="metric" links={form.commentLinks} onChange={commentLinks => setForm(previous => ({...previous, commentLinks}))} /><div className="col-12">{record?.data.comments > 0 && record.data.positiveComments === undefined && record.data.negativeComments === undefined && <p className="text-muted">Existing comments: {record.data.comments} (not classified)</p>}<label className="form-label" htmlFor="metric-notes">Daily work notes</label><textarea id="metric-notes" className="form-control" rows={3} value={form.description} maxLength={10000} onChange={event => setForm({
             ...form,
             description: event.target.value
           })} /></div></div><div className="dialog-actions"><button type="button" className="btn btn-light" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy || !selected && !historic}>{busy ? 'Saving...' : 'Save daily data'}</button></div></form>}</Modal>;
+}
+
+export function CommentLinkFields({ prefix, links, onChange }) {
+  return <fieldset className="col-12">
+    <legend className="form-label fs-6">Comment Link <span className="required" aria-hidden="true">*</span></legend>
+    {links.map((link, index) => <div className="d-flex align-items-center gap-2 mb-2" key={index}>
+      <input id={prefix + "-comment-link-" + index} aria-label={"Comment link " + (index + 1)}
+        type="url" className="form-control" required maxLength={2048} placeholder="https://..."
+        value={link} onChange={event => onChange(links.map((value, i) => i === index ? event.target.value : value))} />
+      {links.length > 1 && <button type="button" className="icon-btn" aria-label={"Remove comment link " + (index + 1)}
+        onClick={() => onChange(links.filter((_, i) => i !== index))}><Icon name="trash" /></button>}
+    </div>)}
+    <button type="button" className="btn btn-white btn-sm" onClick={() => onChange([...links, ""])}>
+      <Icon name="plus" /> Add link
+    </button>
+  </fieldset>;
 }

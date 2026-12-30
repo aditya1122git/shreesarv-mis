@@ -45,7 +45,10 @@ export function recordSchema(key) {
   const shape = {};
   for (const field of modules[key].fields) {
     let rule;
-    if (field.type === 'checkbox') rule = z.boolean();else if (field.type === 'socialchannels') {
+    if (field.type === 'url-list') {
+      const link = z.string().trim().max(2048).pipe(z.url().refine(value => /^https?:\/\//i.test(value), 'Only HTTP or HTTPS URLs are allowed'));
+      rule = z.array(link).min(1, 'Add at least one comment link.');
+    } else if (field.type === 'checkbox') rule = z.boolean();else if (field.type === 'socialchannels') {
       const count = z.coerce.number().int().min(0).max(1e12).optional();
       const channel = z.object({
         username: z.string().trim().max(100).optional(),

@@ -702,6 +702,7 @@ test('Social accounts and owner-only Pages retain role isolation', async () => {
   await b.get('/api/records/facebook-pages/' + page._id).expect(404);
   await c.get('/api/records/facebook-pages/' + page._id).expect(404);
   await a.post('/api/records/social-metrics').send({
+    commentLinks: ['https://example.com/comments/reference'],
     title: 'Wrong platform',
     platform: 'Instagram',
     account: account._id,
@@ -709,6 +710,7 @@ test('Social accounts and owner-only Pages retain role isolation', async () => {
     reach: 20
   }).expect(400);
   await a.post('/api/records/social-metrics').send({
+    commentLinks: ['https://example.com/comments/reference'],
     title: 'Daily profile metrics',
     platform: 'Facebook',
     account: account._id,
@@ -721,6 +723,7 @@ test('Social accounts and owner-only Pages retain role isolation', async () => {
     description: 'Daily campaign results'
   }).expect(201);
   await b.post('/api/records/social-metrics').send({
+    commentLinks: ['https://example.com/comments/reference'],
     title: 'Other handler metrics',
     platform: 'Facebook',
     page: page._id,
@@ -1117,6 +1120,7 @@ test('Daily metrics select assigned accounts and derive profile identity without
   assert.ok(options.some(option => option._id === account._id));
   assert.ok(options.every(option => option._id !== otherAccount._id));
   const created = (await actor.post('/api/records/social-metrics').send({
+    commentLinks: ['https://example.com/comments/reference'],
     account: account._id,
     entryDate: '2026-12-01',
     posts: 3,
@@ -1132,20 +1136,24 @@ test('Daily metrics select assigned accounts and derive profile identity without
   assert.equal(created.data.url, account.url);
   assert.equal(created.assignedTo, one._id);
   await actor.post('/api/records/social-metrics').send({
+    commentLinks: ['https://example.com/comments/reference'],
     account: otherAccount._id,
     entryDate: '2026-12-01',
     posts: 2
   }).expect(403);
   await actor.post('/api/records/social-metrics').send({
+    commentLinks: ['https://example.com/comments/reference'],
     account: account._id,
     assignedTo: two._id,
     entryDate: '2026-12-01'
   }).expect(403);
   await actor.post('/api/records/social-metrics').send({
+    commentLinks: ['https://example.com/comments/reference'],
     entryDate: '2026-12-01',
     posts: 2
   }).expect(400);
   await actor.post('/api/records/social-metrics').send({
+    commentLinks: ['https://example.com/comments/reference'],
     account: account._id,
     entryDate: '2026-12-02',
     posts: 7,
@@ -1186,6 +1194,7 @@ test('Archived metric accounts retain historical snapshots and cannot receive ne
   assert.equal(edited.data.url, metric.data.url);
   assert.equal(edited.data.account, metric.data.account);
   await actor.post('/api/records/social-metrics').send({
+    commentLinks: ['https://example.com/comments/reference'],
     account: String(account._id),
     entryDate: today()
   }).expect(400);
@@ -1229,6 +1238,7 @@ test('Account dropdown includes owner-assigned Pages and more than one legacy pa
   assert.ok(options.some(option => option.title === 'Assigned account 104'));
   assert.ok(options.some(option => option._id === page._id && option.kind === 'page'));
   const saved = (await actor.post('/api/records/social-metrics').send({
+    commentLinks: ['https://example.com/comments/reference'],
     page: page._id,
     entryDate: today(),
     posts: 2
@@ -1273,6 +1283,7 @@ test('Daily data options work with metrics-only permissions while preserving ass
   assert.equal(options.length, 1);
   assert.equal(options[0].url, 'https://x.com/metrics_only');
   const saved = (await actor.post('/api/records/social-metrics').send({
+    commentLinks: ['https://example.com/comments/reference'],
     account: account._id,
     entryDate: today(),
     reach: 18
@@ -1522,6 +1533,7 @@ test('Legacy daily social and video reports preserve employee ownership and moni
   });
   const options = (await mediaAgent.get('/api/records/social-metrics/accounts').expect(200)).body;
   const metric = (await mediaAgent.post('/api/records/social-metrics').send({
+    commentLinks: ['https://example.com/comments/reference'],
     account: options[0]._id,
     posts: 3,
     followers: 110,
@@ -1901,6 +1913,7 @@ test('Deploy 4 bulk social/Page data is atomic and keeps X views, quotes and rep
   const batch = (await actor.post('/api/records/social-metrics/bulk').send({
     entryDate: today(),
     entries: [{
+      commentLinks: ['https://example.com/comments/reference'],
       account: person.socialAccounts[0]._id,
       posts: 2,
       views: 150,
@@ -1908,6 +1921,7 @@ test('Deploy 4 bulk social/Page data is atomic and keeps X views, quotes and rep
       reposts: 8,
       reach: 20
     }, {
+      commentLinks: ['https://example.com/comments/reference'],
       page: page._id,
       posts: 1,
       shares: 5,
@@ -1930,9 +1944,11 @@ test('Deploy 4 bulk social/Page data is atomic and keeps X views, quotes and rep
   await actor.post('/api/records/social-metrics/bulk').send({
     entryDate: today(),
     entries: [{
+      commentLinks: ['https://example.com/comments/reference'],
       account: person.socialAccounts[0]._id,
       views: 100
     }, {
+      commentLinks: ['https://example.com/comments/reference'],
       account: person.socialAccounts[0]._id,
       views: -1
     }]
@@ -1944,6 +1960,7 @@ test('Deploy 4 bulk social/Page data is atomic and keeps X views, quotes and rep
   await other.post('/api/records/social-metrics/bulk').send({
     entryDate: today(),
     entries: [{
+      commentLinks: ['https://example.com/comments/reference'],
       page: page._id,
       reach: 999
     }]
@@ -2222,6 +2239,7 @@ test('Social roles can add unlimited own accounts and Super Admin can add for ei
     assert.ok(choices.some(row => row._id === account._id));
     assert.ok(choices.some(row => row._id === managed._id));
     const metric = (await actor.post('/api/records/social-metrics').send({
+      commentLinks: ['https://example.com/comments/reference'],
       account: account._id,
       posts: 2,
       reposts: 5,
@@ -2231,6 +2249,7 @@ test('Social roles can add unlimited own accounts and Super Admin can add for ei
     assert.equal(metric.data.reposts, 5);
     assert.equal(metric.data.quotes, 3);
     await actor.post('/api/records/social-metrics').send({
+      commentLinks: ['https://example.com/comments/reference'],
       account: account._id,
       impressions: 100
     }).expect(400);
@@ -2834,7 +2853,7 @@ test('Social employees cannot access other Facebook owners even with broad role 
       const options = (await actor.get('/api/records/social-metrics/accounts?employee=' + peer._id).expect(200)).body;
       assert.ok(options.some(row => row._id === String(pages[0]._id)));
       assert.ok(!options.some(row => row._id === String(pages[1]._id)));
-      await actor.post('/api/records/social-metrics').send({page: String(pages[1]._id), entryDate: today(), posts: 3}).expect(403);
+      await actor.post('/api/records/social-metrics').send({commentLinks: ['https://example.com/comments/reference'], page: String(pages[1]._id), entryDate: today(), posts: 3}).expect(403);
       const excel = await actor.get('/api/records/facebook-pages/export/excel').buffer(true).parse((response, done) => {
         const chunks = [];
         response.on('data', chunk => chunks.push(Buffer.from(chunk)));
@@ -2910,8 +2929,13 @@ test('YouTube account metrics support decimal watch time, split comments and own
   const account = person.socialAccounts[0]._id, actor = request.agent(app);
   await signIn(actor,{identifier:person.employeeCode,password:'YouTubeCreator@Test123'});
   assert.ok((await actor.get('/api/records/social-metrics/accounts').expect(200)).body.some(row=>row._id===account&&row.platform==='YouTube'));
-  const input={account,entryDate:today(),posts:2,followers:500,followersGained:15,subscribersLost:2,views:1000,watchTimeHours:12.75,averageViewDurationSeconds:82.5,uniqueViewers:300,likes:90,positiveComments:11,negativeComments:3,shares:6};
+  const input={account,commentLinks:['https://example.com/comments/first','https://example.com/comments/second'],entryDate:today(),posts:2,followers:500,followersGained:15,subscribersLost:2,views:1000,watchTimeHours:12.75,averageViewDurationSeconds:82.5,uniqueViewers:300,likes:90,positiveComments:11,negativeComments:3,shares:6};
   const created=(await actor.post('/api/records/social-metrics').send(input).expect(201)).body;
+  assert.deepEqual(created.data.commentLinks, input.commentLinks);
+  await actor.post('/api/records/social-metrics').send({...input, commentLinks: []}).expect(400);
+  await actor.post('/api/records/social-metrics').send({...input, commentLinks: ['https://example.com/ok', 'ftp://example.com/invalid']}).expect(400);
+  const updatedLinks = (await actor.patch('/api/records/social-metrics/' + created._id).send({commentLinks: [input.commentLinks[1]]}).expect(200)).body;
+  assert.deepEqual(updatedLinks.data.commentLinks, [input.commentLinks[1]]);
   assert.equal(created.data.comments,14);assert.equal(created.data.watchTimeHours,12.75);assert.equal(created.assignedTo,person._id);
   const summary=(await actor.get('/api/records/social-metrics/summary?platform=YouTube').expect(200)).body;
   const platform=summary.platforms.find(row=>row._id==='YouTube');
@@ -2928,7 +2952,7 @@ test('YouTube account metrics support decimal watch time, split comments and own
   await actor.post('/api/records/social-metrics').send({...input,watchTimeHours:-1}).expect(400);
   await actor.post('/api/records/social-metrics').send({...input,comments:99}).expect(400);
   await worker.post('/api/records/social-metrics').send(input).expect(403);
-  const bulk=(await actor.post('/api/records/social-metrics/bulk').send({entryDate:today(),entries:[{account,views:200,watchTimeHours:0.75,positiveComments:2,negativeComments:1}]}).expect(201)).body;
+  const bulk=(await actor.post('/api/records/social-metrics/bulk').send({entryDate:today(),entries:[{commentLinks: ['https://example.com/comments/reference'], account,views:200,watchTimeHours:0.75,positiveComments:2,negativeComments:1}]}).expect(201)).body;
   assert.equal(bulk.rows[0].data.comments,3);assert.equal(bulk.rows[0].data.watchTimeHours,0.75);
   await actor.get('/api/records/social-metrics/export/pdf?platform=YouTube').expect(200).expect('Content-Type',/pdf/);
   await actor.get('/api/records/social-metrics/export/excel?platform=YouTube').expect(200).expect('Content-Type',/spreadsheetml/);
@@ -2938,7 +2962,7 @@ test('Legacy comment totals remain intact until classified and split comments wo
   const actor=request.agent(app); await signIn(actor,{identifier:person.employeeCode,password:'CommentMetrics@Test123'});
   for(const platform of ['Facebook','Instagram','X']) {
     const account=(await actor.post('/api/records/social-accounts').send({title:'Comment '+platform,platform,username:'comment_'+platform.toLowerCase(),status:'active'}).expect(201)).body;
-    const legacy=(await actor.post('/api/records/social-metrics').send({account:account._id,comments:12,entryDate:today()}).expect(201)).body;
+    const legacy=(await actor.post('/api/records/social-metrics').send({commentLinks: ['https://example.com/comments/reference'], account:account._id,comments:12,entryDate:today()}).expect(201)).body;
     const unchanged=(await actor.patch('/api/records/social-metrics/'+legacy._id).send({likes:5}).expect(200)).body;
     assert.equal(unchanged.data.comments,12);assert.equal(unchanged.data.positiveComments,undefined);
     const split=(await actor.patch('/api/records/social-metrics/'+legacy._id).send({positiveComments:5,negativeComments:2}).expect(200)).body;

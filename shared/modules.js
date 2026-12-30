@@ -412,7 +412,7 @@ export function attendanceOvertimeMinutes(row, now = Date.now()) {
   return Math.max(0, Math.floor((stop - Math.max(shiftEnd, new Date(row.checkIn).getTime())) / 60000));
 }
 
-modules['social-metrics'].fields.push(num('positiveComments', '+ve Comments'), num('negativeComments', '-ve Comments'), num('subscribersLost', 'Subscribers lost'), num('watchTimeHours', 'Watch time (hours)'), num('averageViewDurationSeconds', 'Average view duration (seconds)'), num('uniqueViewers', 'Unique viewers'));
+modules['social-metrics'].fields.push(num('positiveComments', '+ve Comments'), num('negativeComments', '-ve Comments'), f('commentLinks', 'Comment Links', 'url-list', {required: true}), num('subscribersLost', 'Subscribers lost'), num('watchTimeHours', 'Watch time (hours)'), num('averageViewDurationSeconds', 'Average view duration (seconds)'), num('uniqueViewers', 'Unique viewers'));
 export const socialMetricFields = [['posts','Posts'],['followers','Total followers'],['followersGained','Followers gained today'],['likes','Likes'],['positiveComments','+ve Comments'],['negativeComments','-ve Comments'],['shares','Shares'],['reach','Reach'],['engagements','Engagements'],['views','Views'],['quotes','Quotes'],['reposts','Reposts'],['subscribersLost','Subscribers lost'],['watchTimeHours','Watch time (hours)'],['averageViewDurationSeconds','Average view duration (seconds)'],['uniqueViewers','Unique viewers']];
 export const youtubeMetricKeys = ['posts','followers','followersGained','subscribersLost','views','watchTimeHours','averageViewDurationSeconds','uniqueViewers','likes','positiveComments','negativeComments','shares'];
 export function socialFieldsForPlatform(platform) {
