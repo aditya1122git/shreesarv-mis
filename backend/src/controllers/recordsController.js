@@ -696,9 +696,7 @@ export const getRecordSummary = async (req, res) => {
     $sort: {
       '_id.date': -1
     }
-  }, {
-    $limit: 270
-  }]) : [];
+  }, ...(!req.query.from || !req.query.to ? [{$limit: 270}] : [])]) : [];
   const coverage = req.module === 'media-reports' ? await Record.aggregate([{
     $match: filter
   }, {

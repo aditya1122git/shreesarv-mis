@@ -1,3 +1,4 @@
+import { attendanceSelfieExpiry, hasVisibleSelfie, selfieFields } from '../utils/attendanceSelfies.js';
 import { summarizeAttendance } from '../utils/attendanceSummary.js';
 import { attendanceHours, attendanceLateMinutes, attendanceOvertimeMinutes, attendanceDuration } from '../../../shared/modules.js';
 import { OfficeLocation, validateAttendanceGps } from '../utils/geofence.js';
@@ -13,13 +14,13 @@ import { exportRows } from '../utils/reports.js';
 const attendanceView = (row, viewer) => {
   if (!row) return null;
   const data = row.toObject();
-  const selfies = isAdmin(viewer || {}) ? {'check-in': Boolean(data.selfieCheckIn), 'check-out': Boolean(data.selfieCheckOut)} : undefined;
-  for (const key of ['selfieCheckIn','selfieCheckOut','inPhoto','outPhoto']) delete data[key];
+  const selfies = isAdmin(viewer || {}) ? {'check-in': hasVisibleSelfie(data, 'check-in'), 'check-out': hasVisibleSelfie(data, 'check-out')} : undefined;
+  for (const key of [...Object.values(selfieFields).flat(), 'inPhoto', 'outPhoto']) delete data[key];
   return {...data, selfies, hours: attendanceHours(row), overtimeMinutes: attendanceOvertimeMinutes(row), inProgress: Boolean(row.checkIn && !row.checkOut && !row.manual)};
 };
 async function persistAttendanceSelfie(req, save) {
-  let file;
-  if (req.user.role === 'Media Person') file = saveFile(req.file, {photo: true}).file;
+  if (!req.file) throw fail(400, 'Take an attendance selfie before confirming.');
+  const {file} = saveFile(req.file, {photo: true});
   try {
     const row = await save(file);
     if (!row) throw fail(409, 'Attendance changed before it could be saved. Please retry.');
@@ -48,7 +49,7 @@ function filters(req) {
   if (!q.date) q.date = today();
   return q;
 }
-export const listAttendance = async (req, res) => res.json((await Attendance.find(filters(req)).select(isAdmin(req.user) ? '+selfieCheckIn +selfieCheckOut' : '').populate('employee', 'name employeeCode department').populate('correctedBy', 'name role employeeCode').sort({
+export const listAttendance = async (req, res) => res.json((await Attendance.find(filters(req)).select(isAdmin(req.user) ? '+selfieCheckIn +selfieCheckOut +selfieCheckInExpiresAt +selfieCheckOutExpiresAt' : '').populate('employee', 'name employeeCode department').populate('correctedBy', 'name role employeeCode').sort({
   date: -1
 }).limit(3000)).map(row => attendanceView(row, req.user)));
 export const getTodayAttendance = async (req, res) => res.json(attendanceView(await Attendance.findOne({
@@ -109,7 +110,8 @@ export const checkIn = async (req, res) => {
     device: data.device
   };
   const row = await persistAttendanceSelfie(req, async file => {
-    if (file) entry.selfieCheckIn = file;
+    entry.selfieCheckIn = file;
+    entry.selfieCheckInExpiresAt = attendanceSelfieExpiry(now);
     return existing ? Attendance.findOneAndUpdate({
     _id: existing._id,
     deleting: {
@@ -152,7 +154,8 @@ export const checkOut = async (req, res) => {
     checkOut: null
   }, {
     $set: {
-      ...(file ? {selfieCheckOut: file} : {}),
+      selfieCheckOut: file,
+      selfieCheckOutExpiresAt: attendanceSelfieExpiry(now),
       checkOut: now,
       gpsCheckOut: gps,
       overtimeMinutes: attendanceOvertimeMinutes({
@@ -224,9 +227,13 @@ export const exportAttendanceReport = async (req, res) => {
     preparedBy: req.user.name
   });
 };
-export const listLeaveRequests = async (req, res) => res.json(await Leave.find(personnel(req)).populate('employee', 'name employeeCode').sort({
-  createdAt: -1
-}).limit(1000));
+export const listLeaveRequests = async (req, res) => {
+  const scope = personnel(req);
+  const rows = Leave.find(scope).populate('employee', 'name employeeCode').sort({createdAt: -1}).limit(1000);
+  if (req.query.includePendingCount !== '1') return res.json(await rows);
+  const [leaves, pendingCount] = await Promise.all([rows, Leave.countDocuments({...scope, status: 'pending'})]);
+  res.json({leaves, pendingCount});
+};
 export const requestLeave = async (req, res) => {
   const data = parse(z.object({
     type: z.enum(['annual', 'sick', 'casual', 'unpaid']),
@@ -527,26 +534,26 @@ export async function attendanceStats(req, res) {
     Attendance.find({employee: {$in: ids}, date: {$gte: from, $lte: to}}).select('employee date status').lean(),
     Leave.find({employee: {$in: ids}, status: 'approved', startDate: {$lte: to}, endDate: {$gte: from}}).select('employee startDate endDate').lean()
   ]);
-  const summary = summarizeAttendance({employees: eligible, records, leaves, from, to, asOf: today()});
+  const summary = summarizeAttendance({employees: eligible, records, leaves, from, to, asOf: today(), includeLeaveInAbsent: isAdmin(req.user)});
   res.json({month: selectedDate ? undefined : month, date: selectedDate || undefined, ...summary, employees: users.map(({_id, name, employeeCode}) => ({_id, name, employeeCode}))});
 }
 
-const selfieFields = {'check-in':'selfieCheckIn', 'check-out':'selfieCheckOut'};
 async function findAttendanceSelfie(req) {
   if (!isAdmin(req.user)) throw fail(403, 'Only Super Admin can access attendance selfies.');
-  const kind = parse(z.enum(['check-in','check-out']), req.params.kind), field = selfieFields[kind];
-  const row = await Attendance.findOne({_id: validId(req.params.id), deleting: {$ne: true}}).select('+' + field);
-  if (!row || !row.get(field)) throw fail(404, 'Attendance selfie not found.');
-  return {row, field, file: row.get(field), kind};
+  const kind = parse(z.enum(['check-in','check-out']), req.params.kind);
+  const [field, expiry] = selfieFields[kind];
+  const row = await Attendance.findOne({_id: validId(req.params.id), deleting: {$ne: true}}).select('+' + field + ' +' + expiry);
+  if (!row || !hasVisibleSelfie(row, kind)) throw fail(404, 'Attendance selfie not found or expired.');
+  return {row, field, expiry, file: row.get(field), kind};
 }
 export async function viewAttendanceSelfie(req, res) {
   const {file} = await findAttendanceSelfie(req);
   return sendPrivateImage(res, file);
 }
 export async function deleteAttendanceSelfie(req, res) {
-  const {row, field, file, kind} = await findAttendanceSelfie(req);
+  const {row, field, expiry, file, kind} = await findAttendanceSelfie(req);
   await removePrivateFile(file);
-  const result = await Attendance.updateOne({_id: row._id, [field]: file, deleting: {$ne: true}}, {$unset: {[field]: ''}});
+  const result = await Attendance.updateOne({_id: row._id, [field]: file, deleting: {$ne: true}}, {$unset: {[field]: '', [expiry]: ''}});
   if (!result.modifiedCount) throw fail(409, 'Attendance changed. Refresh and try again.');
   await audit(req, 'Deleted ' + kind + ' attendance selfie', 'attendance', row._id);
   res.json({message: 'Selfie deleted.', kind});

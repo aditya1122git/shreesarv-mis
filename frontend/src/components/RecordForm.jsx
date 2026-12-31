@@ -1,6 +1,6 @@
 import WorkReportForm from './WorkReportForm.jsx';
 import SocialMetricForm from './SocialMetricForm.jsx';
-import { SocialPlatformIcon } from './SocialProfiles.jsx';
+import { SocialPlatformIcon, formatSocialAccountName } from './SocialProfiles.jsx';
 import { useEffect, useState } from 'react';
 import { api, label } from '../api.js';
 import { modules, videoEditorFields } from '../../../shared/modules.js';
@@ -127,7 +127,7 @@ export function FieldControl({
   if (f.type === 'socialchannels') return <SocialChannelFields value={value || {}} onChange={onChange} prefix={id} />;
   if (f.type === 'checkbox') return <input id={id} type="checkbox" className="form-check-input" checked={Boolean(value)} onChange={event => onChange(event.target.checked)} />;
   if (f.type === 'textarea') return <textarea id={id} className="form-control" rows={3} value={value || ''} required={f.required} maxLength={10000} onChange={event => onChange(event.target.value)} />;
-  if (['select', 'relation', 'multirelation'].includes(f.type)) return <select id={id} className="form-select" value={value ?? ''} disabled={f.disabled} multiple={f.type === 'multirelation'} required={f.required} onChange={event => onChange(f.type === 'multirelation' ? Array.from(event.target.selectedOptions, option => option.value) : event.target.value)}>{f.type !== 'multirelation' && <option value="">{f.placeholder || 'Select ' + f.label.toLowerCase()}</option>}{f.type === 'select' ? f.options.map(option => <option key={option} value={option} disabled={!manager && ['approved', 'published', 'delivered'].includes(option) && !f.allowSelfReported}>{label(option)}</option>) : options.map(row => <option key={row._id} value={row._id}>{row.name ? row.employeeCode + ' - ' + row.name : row.title}</option>)}</select>;
+  if (['select', 'relation', 'multirelation'].includes(f.type)) return <select id={id} className="form-select" value={value ?? ''} disabled={f.disabled} multiple={f.type === 'multirelation'} required={f.required} onChange={event => onChange(f.type === 'multirelation' ? Array.from(event.target.selectedOptions, option => option.value) : event.target.value)}>{f.type !== 'multirelation' && <option value="">{f.placeholder || 'Select ' + f.label.toLowerCase()}</option>}{f.type === 'select' ? f.options.map(option => <option key={option} value={option} disabled={!manager && ['approved', 'published', 'delivered'].includes(option) && !f.allowSelfReported}>{label(option)}</option>) : options.map(row => <option key={row._id} value={row._id}>{row.name ? row.employeeCode + ' - ' + row.name : ['social-accounts', 'facebook-pages'].includes(f.relation) ? formatSocialAccountName(row.title) : row.title}</option>)}</select>;
   return <input id={id} className="form-control" type={f.type} value={value ?? ''} required={f.required} min={f.min} max={f.max} step={f.type === 'number' ? f.step ?? 'any' : undefined} maxLength={f.type === 'number' ? undefined : 300} onChange={event => onChange(event.target.value)} />;
 }
 export function SocialChannelFields({

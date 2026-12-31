@@ -1,5 +1,5 @@
 // Missing attendance is a live summary state; it never blocks a later check-in.
-export function summarizeAttendance({employees, records, leaves = [], from, to, asOf}) {
+export function summarizeAttendance({employees, records, leaves = [], from, to, asOf, includeLeaveInAbsent = false}) {
   const counts = {present: 0, late: 0, half_day: 0, absent: 0, on_leave: 0};
   const end = to < asOf ? to : asOf;
   const byEmployee = new Map();
@@ -23,5 +23,6 @@ export function summarizeAttendance({employees, records, leaves = [], from, to, 
     }
   }
   const presentTotal = counts.present + counts.late + counts.half_day;
-  return {counts, presentTotal, absentTotal: counts.absent, total: presentTotal + counts.absent};
+  const absentTotal = counts.absent + (includeLeaveInAbsent ? counts.on_leave : 0);
+  return {counts, presentTotal, absentTotal, total: presentTotal + absentTotal};
 }

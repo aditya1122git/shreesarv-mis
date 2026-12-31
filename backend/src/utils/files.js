@@ -59,7 +59,9 @@ export async function removePrivateFile(file) {
   if (!target.startsWith(base + path.sep)) throw fail(400, 'Invalid private file path.');
   try {
     await fs.promises.unlink(target);
+    return true;
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
+    return false;
   }
 }

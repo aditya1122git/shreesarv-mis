@@ -189,6 +189,7 @@ export function Notifications() {
             method: 'POST'
           });
           load();
+          window.dispatchEvent(new Event('mis-notifications-changed'));
           notify(r.message);
         } catch (e) {
           setError(e);
@@ -202,6 +203,7 @@ export function Notifications() {
             method: 'POST'
           });
           load();
+          window.dispatchEvent(new Event('mis-notifications-changed'));
           notify('All notifications marked as read.');
         } catch (e) {
           setError(e);
@@ -211,6 +213,9 @@ export function Notifications() {
       }}><Icon name="check-double" /> Mark all as read</button></PageHead>{error && <ErrorBox error={error} />}<section className="panel"><div className="list-toolbar"><select className="form-select filter-select" aria-label="Notification category" value={category} onChange={event => setCategory(event.target.value)}><option value="">All categories</option>{[...new Set((rows || []).map(notificationCategory))].map(value => <option key={value} value={value}>{label(value)}</option>)}</select></div>{!rows ? <Loading /> : filtered.length ? <div className="notifications-list">{filtered.map(r => <Link key={r._id} to={r.link || '/'} onClick={() => {
           if (!r.read) api('/notifications/' + r._id + '/read', {
             method: 'PATCH'
+          }).then(() => {
+            setRows(previous => previous.map(row => row._id === r._id ? {...row, read: true} : row));
+            window.dispatchEvent(new Event('mis-notifications-changed'));
           }).catch(() => {});
         }} className={`notification-item ${!r.read ? 'unread' : ''}`}><span className="notification-icon"><Icon name="bell" /></span><div><strong>{r.title}</strong><p>{r.message}</p><small>{day(r.createdAt)}</small></div>{!r.read && <span className="live-dot" />}<Icon name="chevron-right" /></Link>)}</div> : <Empty title="You’re all caught up" text="New assignments and updates will appear here." />}</section></>;
 }

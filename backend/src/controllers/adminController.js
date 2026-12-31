@@ -43,6 +43,9 @@ export const listNotifications = async (req, res) => res.json(await Notification
 }).sort({
   createdAt: -1
 }).limit(100));
+export const getUnreadNotificationCount = async (req, res) => res.json({
+  count: await Notification.countDocuments({user: req.user._id, read: false})
+});
 export const markNotificationsRead = async (req, res) => {
   await Notification.updateMany({
     user: req.user._id,

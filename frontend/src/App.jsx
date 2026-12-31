@@ -26,7 +26,8 @@ function Shell() {
     [open, setOpen] = useState(false),
     [search, setSearch] = useState(''),
     [results, setResults] = useState(null),
-    [logoutError, setLogoutError] = useState(null);
+    [logoutError, setLogoutError] = useState(null),
+    [unreadCount, setUnreadCount] = useState(0);
   const location = useLocation(),
     navigate = useNavigate();
   useEffect(() => {
@@ -34,6 +35,23 @@ function Shell() {
     setSearch('');
     setResults(null);
   }, [location.pathname]);
+  useEffect(() => {
+    let request = 0;
+    const load = () => {
+      const currentRequest = ++request;
+      api('/notifications/unread-count').then(({count}) => {
+        if (currentRequest === request) setUnreadCount(count);
+      }).catch(() => {});
+    };
+    load();
+    window.addEventListener('mis-notifications-changed', load);
+    window.addEventListener('focus', load);
+    return () => {
+      request++;
+      window.removeEventListener('mis-notifications-changed', load);
+      window.removeEventListener('focus', load);
+    };
+  }, [location.pathname, user._id]);
   const groups = ['Workspace', 'People', 'Business', 'Media studio', 'Finance'];
   const links = Object.entries(modules).filter(([key, m]) => !m.internal && canRead(key));
   const current = links.find(([key]) => location.pathname === `/modules/${key}`)?.[1]?.label || {
@@ -64,7 +82,7 @@ function Shell() {
         }}><Icon name="magnifying-glass" /><input aria-label="Find a module" placeholder="Find in your workspace…" value={search} onChange={e => {
             setSearch(e.target.value);
             setResults(e.target.value ? links.filter(([, m]) => m.label.toLowerCase().includes(e.target.value.toLowerCase())) : null);
-          }} />{results && <div className="search-results">{results.length ? results.map(([key, m]) => <button type="button" key={key} onClick={() => navigate('/modules/' + key)}><Icon name={m.icon} /> {m.label}</button>) : <span>No matching modules.</span>}</div>}</form><div className="top-actions"><span className="date-pill"><Icon name="calendar" />{day(new Date())}</span><NavLink to="/notifications" className="icon-btn" aria-label="Notifications"><Icon name="bell" /></NavLink><button className="top-avatar" aria-label="Open profile" onClick={() => navigate('/profile')}><Avatar name={user.name} employee={user} small /></button><button className="icon-btn" aria-label="Sign out" onClick={logout}><Icon name="arrow-right-from-bracket" /></button></div></header><main className="page-content">{logoutError && <ErrorBox error={logoutError} />}<Outlet /></main><footer className="app-footer"><span>© {new Date().getFullYear()} Shreesarv Intelligence Tech Pvt. Ltd. All Rights Reserved.</span><span><span className="live-dot" /> Shreesarv Office MIS</span></footer><OfficeAssistant /></div></div>;
+          }} />{results && <div className="search-results">{results.length ? results.map(([key, m]) => <button type="button" key={key} onClick={() => navigate('/modules/' + key)}><Icon name={m.icon} /> {m.label}</button>) : <span>No matching modules.</span>}</div>}</form><div className="top-actions"><span className="date-pill"><Icon name="calendar" />{day(new Date())}</span><NavLink to="/notifications" className="icon-btn position-relative" aria-label={unreadCount ? "Notifications, " + unreadCount + " unread" : "Notifications"}><Icon name="bell" />{unreadCount > 0 && <span aria-hidden="true" className="alert-count">{unreadCount}</span>}</NavLink><button className="top-avatar" aria-label="Open profile" onClick={() => navigate('/profile')}><Avatar name={user.name} employee={user} small /></button><button className="icon-btn" aria-label="Sign out" onClick={logout}><Icon name="arrow-right-from-bracket" /></button></div></header><main className="page-content">{logoutError && <ErrorBox error={logoutError} />}<Outlet /></main><footer className="app-footer"><span>© {new Date().getFullYear()} Shreesarv Intelligence Tech Pvt. Ltd. All Rights Reserved.</span><span><span className="live-dot" /> Shreesarv Office MIS</span></footer><OfficeAssistant /></div></div>;
 }
 function NotFound() {
   return <><PageHead title="Page not found" /><Empty title="This page has moved" text="Use the navigation to return to your workspace." action={<NavLink className="btn btn-primary" to="/">Back to overview</NavLink>} /></>;

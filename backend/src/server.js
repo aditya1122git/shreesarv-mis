@@ -1,12 +1,15 @@
+import { startAttendanceSelfieCleanup } from './utils/attendanceSelfies.js';
 import { upgradeWorkflowAccess } from './utils/workflowAccess.js';
 import { config, connectDatabase, disconnectDatabase } from './config/index.js';
 import { createApp } from './app.js';
 let server;
+let stopSelfieCleanup;
 let stopping = false;
 async function stop() {
   if (stopping) return;
   stopping = true;
   if (server) await new Promise(resolve => server.close(resolve));
+  await stopSelfieCleanup?.();
   await disconnectDatabase();
   process.exit(0);
 }
@@ -28,6 +31,7 @@ try {
     server = app.listen(config.port, '0.0.0.0', resolve);
     server.once('error', reject);
   });
+  stopSelfieCleanup = startAttendanceSelfieCleanup();
   console.log(`\u2705 Server running on port ${config.port}`);
 } catch (error) {
   const message = String(error.message).replace(/mongodb(?:\+srv)?:\/\/[^\s]+/gi, '[MongoDB URI hidden]');

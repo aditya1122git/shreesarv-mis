@@ -58,7 +58,11 @@ export default function AttendanceDonut({ refresh, selectedDate, onDateChange })
       <div className="attendance-insights-legend">
         {details && <button type="button" className="btn btn-white btn-sm mb-3" onClick={() => setDetails(false)}><Icon name="arrow-left" /> Back to overview</button>}
         {statuses.map(([key, label, color]) => <div className="attendance-insights-row" key={key}><span><i style={{backgroundColor: color}} />{!details && key === 'present' ? <button className="attendance-breakdown-link" type="button" disabled={!data.presentTotal} onClick={() => setDetails(true)}>Present <Icon name="chevron-right" /></button> : label}</span><strong>{chartCounts[key]}</strong><small>{total ? Math.round(chartCounts[key] / total * 100) : 0}%</small></div>)}
-        {!details && data.counts.on_leave > 0 && <span className="badge text-bg-light mt-3">On Leave: {data.counts.on_leave}</span>}
+        {!details && (admin || data.counts.on_leave > 0) && <div className="attendance-insights-row">
+          <span><i style={{backgroundColor: "#8d63d7"}} /><span>On Leave{admin && <small className="d-block text-start">Included in Absent</small>}</span></span>
+          <strong>{data.counts.on_leave}</strong>
+          <small>{admin && total > 0 ? Math.round(data.counts.on_leave / total * 100) + "%" : ""}</small>
+        </div>}
       </div>
     </div>}
   </section>;

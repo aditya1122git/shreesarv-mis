@@ -53,6 +53,7 @@ const {
 beforeEach(async () => {
   for (const limiter of [loginLimit, captchaLimit, apiLimit, attendanceDeleteLimit, employeeUpdateLimit]) for (const key of ['::ffff:127.0.0.1', '127.0.0.1', '::1']) await limiter.resetKey(key);
 });
+const attendanceTestPhoto = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9X8AAAAASUVORK5CYII=', 'base64');
 const gps = (extra = {}) => ({
   latitude: 25.6,
   longitude: 85.1,
@@ -268,15 +269,15 @@ test('Authentication, employee counter, role isolation and private attendance', 
     title: 'Cannot write'
   }).expect(403);
   await monitor.get('/api/attendance').expect(403);
-  await worker.post('/api/attendance/check-in').attach('file', Buffer.from('MZnotajpeg'), 'fake.jpg').expect(403);
+  await worker.post('/api/attendance/check-in').attach('file', Buffer.from('MZnotajpeg'), 'fake.jpg').expect(400);
   const jpg = Buffer.from([255, 216, 255, 224, 0, 16, 74, 70, 73, 70, 255, 217]);
-  const attendance = (await worker.post('/api/attendance/check-in').send(gps()).expect(201)).body;
-  await worker.post('/api/attendance/check-in').send(gps()).expect(409);
+  const attendance = (await worker.post('/api/attendance/check-in').field('gps', JSON.stringify(gps())).attach('selfie', attendanceTestPhoto, 'selfie.png').expect(201)).body;
+  await worker.post('/api/attendance/check-in').field('gps', JSON.stringify(gps())).attach('selfie', attendanceTestPhoto, 'selfie.png').expect(409);
   await other.get(`/api/attendance/${attendance._id}/photo/in`).expect(404);
   await request(app).get(`/api/attendance/${attendance._id}/photo/in`).expect(401);
   await admin.get(`/api/attendance/${attendance._id}/photo/in`).expect(404);
-  await worker.post('/api/attendance/check-out').send(gps()).expect(200);
-  await worker.post('/api/attendance/check-out').send(gps()).expect(409);
+  await worker.post('/api/attendance/check-out').field('gps', JSON.stringify(gps())).attach('selfie', attendanceTestPhoto, 'selfie.png').expect(200);
+  await worker.post('/api/attendance/check-out').field('gps', JSON.stringify(gps())).attach('selfie', attendanceTestPhoto, 'selfie.png').expect(409);
 });
 test('Leave approvals deduct once and retain balance on replay', async () => {
   const leave = (await worker.post('/api/attendance/leaves').send({
@@ -878,8 +879,8 @@ test('A manual absence does not block a later camera check-in or permit checkout
     notes: 'Initial attendance placeholder'
   }).expect(200);
   const image = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(24)]);
-  await other.post('/api/attendance/check-out').send(gps()).expect(409);
-  const row = (await other.post('/api/attendance/check-in').send(gps()).expect(201)).body;
+  await other.post('/api/attendance/check-out').field('gps', JSON.stringify(gps())).attach('selfie', attendanceTestPhoto, 'selfie.png').expect(409);
+  const row = (await other.post('/api/attendance/check-in').field('gps', JSON.stringify(gps())).attach('selfie', attendanceTestPhoto, 'selfie.png').expect(201)).body;
   assert.ok(row.checkIn);
   assert.ok(row.gpsCheckIn);
   assert.equal(row.inPhoto, undefined);
@@ -896,9 +897,12 @@ test('Monthly attendance exports, per-record audit and individual notifications 
     title: 'Owned notification',
     message: 'Private work alert'
   });
+  const unreadBefore = (await worker.get('/api/notifications/unread-count').expect(200)).body.count;
+  assert.ok(unreadBefore > 0);
   await other.patch('/api/notifications/' + notification._id + '/read').expect(404);
   await worker.patch('/api/notifications/' + notification._id + '/read').expect(200);
   assert.equal((await mongoose.model('Notification').findById(notification._id)).read, true);
+  assert.equal((await worker.get('/api/notifications/unread-count').expect(200)).body.count, unreadBefore - 1);
   const task = await Record.findOne({
     module: 'tasks',
     assignedTo: employee._id
@@ -970,7 +974,7 @@ test('Employee profile social fields are restricted to Media Person and Social M
     employees: [make('Unsupported Batch', 'unsupported.batch@integration.test', 'Accountant')]
   })).expect(400);
 });
-test('Non-media attendance rejects image uploads and legacy selfie endpoints remain unavailable', async () => {
+test('Employee attendance accepts valid selfies and legacy endpoints remain unavailable', async () => {
   const person = (await admin.post('/api/employees').send(employeeInput({
     name: 'GPS Preview Employee',
     email: 'gps.preview@integration.test',
@@ -983,16 +987,18 @@ test('Non-media attendance rejects image uploads and legacy selfie endpoints rem
     password: 'GpsPreview@Test123'
   });
   const before = fs.readdirSync(tmp).sort();
-  await actor.post('/api/attendance/check-in').send({
+  await actor.post('/api/attendance/check-in').field('gps', JSON.stringify({
     ...gps(),
     file: 'data:image/jpeg;base64,abc'
-  }).expect(400);
-  await actor.post('/api/attendance/check-in').attach('file', Buffer.from('fake image'), 'selfie.jpg').expect(403);
-  const row = (await actor.post('/api/attendance/check-in').send(gps()).expect(201)).body;
+  })).attach('selfie', attendanceTestPhoto, 'selfie.png').expect(400);
+  await actor.post('/api/attendance/check-in').attach('file', Buffer.from('fake image'), 'selfie.jpg').expect(400);
+  const row = (await actor.post('/api/attendance/check-in').field('gps', JSON.stringify(gps())).attach('selfie', attendanceTestPhoto, 'selfie.png').expect(201)).body;
   assert.equal(row.inPhoto, undefined);
   assert.equal(row.outPhoto, undefined);
   assert.equal(row.gpsCheckIn.distance, 0);
-  assert.deepEqual(fs.readdirSync(tmp).sort(), before);
+  const stored = await mongoose.model('Attendance').findById(row._id).select('+selfieCheckIn +selfieCheckInExpiresAt');
+  assert.ok(stored.selfieCheckInExpiresAt > stored.checkIn);
+  assert.deepEqual(fs.readdirSync(tmp).sort(), [...before, stored.selfieCheckIn].sort());
   await actor.get('/api/attendance/' + row._id + '/photo/in').expect(404);
   await admin.get('/api/attendance/' + row._id + '/photo/in?download=1').expect(404);
 });
@@ -2090,13 +2096,13 @@ test('GPS geofencing checks radius, accuracy, freshness and Super Admin-only pol
     mode: 'office',
     radius: 10
   }).expect(200);
-  await actor.post('/api/attendance/check-in').send({}).expect(400);
-  await actor.post('/api/attendance/check-in').send(gps({
+  await actor.post('/api/attendance/check-in').field('gps', JSON.stringify({})).attach('selfie', attendanceTestPhoto, 'selfie.png').expect(400);
+  await actor.post('/api/attendance/check-in').field('gps', JSON.stringify(gps({
     latitude: 91
-  })).expect(400);
-  await actor.post('/api/attendance/check-in').send(gps({
+  }))).attach('selfie', attendanceTestPhoto, 'selfie.png').expect(400);
+  await actor.post('/api/attendance/check-in').field('gps', JSON.stringify(gps({
     timestamp: Date.now() - 180000
-  })).expect(400);
+  }))).attach('selfie', attendanceTestPhoto, 'selfie.png').expect(400);
   const lowPrecision = (await actor.post('/api/attendance/location-check').send(gps({
     accuracy: 64
   })).expect(200)).body;
@@ -2106,9 +2112,9 @@ test('GPS geofencing checks radius, accuracy, freshness and Super Admin-only pol
     latitude: 25.61,
     accuracy: 5000
   })).expect(403);
-  await actor.post('/api/attendance/check-in').send(gps({
+  await actor.post('/api/attendance/check-in').field('gps', JSON.stringify(gps({
     latitude: 25.61
-  })).expect(403);
+  }))).attach('selfie', attendanceTestPhoto, 'selfie.png').expect(403);
   await actor.post('/api/attendance/location-check').send(gps({
     latitude: 25.61
   })).expect(403);
@@ -2119,25 +2125,25 @@ test('GPS geofencing checks radius, accuracy, freshness and Super Admin-only pol
   assert.equal(await mongoose.model('Attendance').countDocuments({
     employee: person._id
   }), 0);
-  const row = (await actor.post('/api/attendance/check-in').send(gps({
+  const row = (await actor.post('/api/attendance/check-in').field('gps', JSON.stringify(gps({
     latitude: 25.60004,
     accuracy: 64
-  })).expect(201)).body;
+  }))).attach('selfie', attendanceTestPhoto, 'selfie.png').expect(201)).body;
   assert.ok(row.gpsCheckIn.distance > 4 && row.gpsCheckIn.distance < 5);
   assert.equal(row.gpsCheckIn.radius, 10);
   assert.equal(row.gpsCheckIn.accuracy, 64);
-  await actor.post('/api/attendance/check-out').send(gps({
+  await actor.post('/api/attendance/check-out').field('gps', JSON.stringify(gps({
     latitude: 25.61
-  })).expect(403);
+  }))).attach('selfie', attendanceTestPhoto, 'selfie.png').expect(403);
   await admin.put('/api/attendance/location-policy/' + person._id).send({
     mode: 'anywhere',
     radius: 10
   }).expect(200);
-  const out = (await actor.post('/api/attendance/check-out').send(gps({
+  const out = (await actor.post('/api/attendance/check-out').field('gps', JSON.stringify(gps({
     latitude: 28.6,
     longitude: 77.2,
     accuracy: 100
-  })).expect(200)).body;
+  }))).attach('selfie', attendanceTestPhoto, 'selfie.png').expect(200)).body;
   assert.equal(out.gpsCheckOut.mode, 'anywhere');
   assert.ok(out.gpsCheckOut.distance > 100000);
   await admin.put('/api/attendance/location-policy/' + person._id).send({
@@ -2159,12 +2165,12 @@ test('GPS geofencing checks radius, accuracy, freshness and Super Admin-only pol
     identifier: second.employeeCode,
     password: 'GpsSetup@Test123'
   });
-  await secondActor.post('/api/attendance/check-in').send(gps()).expect(409);
+  await secondActor.post('/api/attendance/check-in').field('gps', JSON.stringify(gps())).attach('selfie', attendanceTestPhoto, 'selfie.png').expect(409);
   await admin.put('/api/attendance/location-policy/' + second._id).send({
     mode: 'anywhere',
     radius: 20
   }).expect(200);
-  await secondActor.post('/api/attendance/check-in').send(gps()).expect(201);
+  await secondActor.post('/api/attendance/check-in').field('gps', JSON.stringify(gps())).attach('selfie', attendanceTestPhoto, 'selfie.png').expect(201);
   await admin.put('/api/attendance/office-location').send({
     latitude: office.latitude,
     longitude: office.longitude
@@ -2433,7 +2439,7 @@ test('Only Super Admin can update shifts and later shift edits preserve recorded
     shiftStart: '10:00',
     shiftEnd: '18:00'
   }).expect(200);
-  const row = (await actor.post('/api/attendance/check-in').send(gps()).expect(201)).body;
+  const row = (await actor.post('/api/attendance/check-in').field('gps', JSON.stringify(gps())).attach('selfie', attendanceTestPhoto, 'selfie.png').expect(201)).body;
   assert.equal(row.shiftStart, '10:00');
   assert.equal(row.shiftEnd, '18:00');
   assert.equal(row.lateMinutes, attendanceLateMinutes(row.checkIn, '10:00', '18:00'));
@@ -2459,10 +2465,10 @@ test('Only Super Admin can update shifts and later shift edits preserve recorded
     }
   });
   assert.equal((await actor.get('/api/attendance/today').expect(200)).body._id, row._id);
-  await actor.post('/api/attendance/check-in').send(gps()).expect(409);
-  await actor.post('/api/attendance/check-out').send(gps()).expect(200);
+  await actor.post('/api/attendance/check-in').field('gps', JSON.stringify(gps())).attach('selfie', attendanceTestPhoto, 'selfie.png').expect(409);
+  await actor.post('/api/attendance/check-out').field('gps', JSON.stringify(gps())).attach('selfie', attendanceTestPhoto, 'selfie.png').expect(200);
 });
-test('Shift overtime uses worked time after the scheduled end and freezes at checkout', async () => {
+test('Shift overtime starts after shift end and full shift hours and freezes at checkout', async () => {
   const {
     attendanceOvertimeMinutes
   } = await import('../../shared/modules.js');
@@ -2482,7 +2488,14 @@ test('Shift overtime uses worked time after the scheduled end and freezes at che
     ...row,
     checkIn: '2026-12-17T13:00:00Z',
     checkOut: '2026-12-17T13:40:00Z'
-  }), 40);
+  }), 0);
+  const lateStart = {...row, checkIn: '2026-12-17T05:30:00Z'};
+  assert.equal(attendanceOvertimeMinutes({...lateStart, checkOut: '2026-12-17T13:30:00Z'}), 0);
+  assert.equal(attendanceOvertimeMinutes({...lateStart, checkOut: '2026-12-17T14:00:00Z'}), 30);
+  assert.equal(attendanceOvertimeMinutes({
+    ...row, shiftStart: '22:00', shiftEnd: '06:00',
+    checkIn: '2026-12-17T17:30:00Z', checkOut: '2026-12-18T02:00:00Z'
+  }), 30);
   assert.equal(attendanceOvertimeMinutes({
     ...row,
     manual: true
@@ -2508,7 +2521,7 @@ test('Shift overtime uses worked time after the scheduled end and freezes at che
   const before = (await actor.get('/api/attendance/today').expect(200)).body;
   assert.ok(before.hours >= 2);
   assert.equal(before.overtimeMinutes, attendanceOvertimeMinutes(entry));
-  const saved = (await actor.post('/api/attendance/check-out').send(gps()).expect(200)).body;
+  const saved = (await actor.post('/api/attendance/check-out').field('gps', JSON.stringify(gps())).attach('selfie', attendanceTestPhoto, 'selfie.png').expect(200)).body;
   assert.equal(saved.overtimeMinutes, attendanceOvertimeMinutes(saved));
 });
 test('Default shift upgrade changes the previous default pair while preserving custom shifts', async () => {
@@ -2784,7 +2797,7 @@ test('Attendance analytics scopes employees, infers absences and replaces them a
     assert.equal((await admin.get('/api/attendance/stats').expect(200)).body.date, today());
     const before = (await actor.get('/api/attendance/stats').expect(200)).body;
     assert.equal(before.month, today().slice(0, 7)); assert.equal(before.presentTotal, 0);
-    await actor.post('/api/attendance/check-in').send(gps()).expect(201);
+    await actor.post('/api/attendance/check-in').field('gps', JSON.stringify(gps())).attach('selfie', attendanceTestPhoto, 'selfie.png').expect(201);
     const after = (await actor.get('/api/attendance/stats').expect(200)).body;
     assert.equal(after.presentTotal, 1); assert.equal(after.absentTotal, before.absentTotal - 1); assert.equal(after.total, before.total);
     const future = (await admin.get('/api/attendance/stats?date=2099-01-01&employee=' + one._id).expect(200)).body;
@@ -2971,7 +2984,7 @@ test('Legacy comment totals remain intact until classified and split comments wo
   }
 });
 
-test('Only Media Persons store new attendance selfies and only Super Admin can view or delete them', async () => {
+test('Only Super Admin can view or delete private attendance selfies', async () => {
   const Attendance = mongoose.model('Attendance');
   const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9X8AAAAASUVORK5CYII=', 'base64');
   const person = (await admin.post('/api/employees').send(employeeInput({name:'Media Selfie User',email:'media.selfie@integration.test',role:'Media Person',password:'MediaSelfie@Test123',attendanceMode:'anywhere'})).expect(201)).body;
@@ -3013,7 +3026,7 @@ test('Only Media Persons store new attendance selfies and only Super Admin can v
   assert.deepEqual(finished.selfies,{'check-in':false,'check-out':false});assert.ok(finished.checkOut);
   assert.deepEqual(fs.readdirSync(tmp).sort(),filesBefore);
 });
-test('Social handlers keep preview-only selfies while failed media saves and record deletions clean private files', async () => {
+test('Handlers save attendance selfies and failed saves and record deletions clean private files', async () => {
   const Attendance=mongoose.model('Attendance');
   const bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9X8AAAAASUVORK5CYII=','base64');
   const make=async (tag,role)=>(await admin.post('/api/employees').send(employeeInput({name:'Selfie '+tag,email:'selfie.'+tag+'@integration.test',role,password:'SelfieRole@Test123',attendanceMode:'anywhere'})).expect(201)).body;
@@ -3021,8 +3034,11 @@ test('Social handlers keep preview-only selfies while failed media saves and rec
   const h=request.agent(app),m=request.agent(app);
   for(const [actor,user] of [[h,handler],[m,person]]) await signIn(actor,{identifier:user.employeeCode,password:'SelfieRole@Test123'});
   const before=fs.readdirSync(tmp).sort();
-  await h.post('/api/attendance/check-in').field('gps',JSON.stringify(gps())).attach('selfie',bytes,'selfie.png').expect(403);
-  await h.post('/api/attendance/check-in').send(gps()).expect(201);
+  await h.post('/api/attendance/check-in').send(gps()).expect(400);
+  const handlerRow = (await h.post('/api/attendance/check-in').field('gps',JSON.stringify(gps())).attach('selfie',bytes,'selfie.png').expect(201)).body;
+  const handlerPhoto = await Attendance.findById(handlerRow._id).select('+selfieCheckIn');
+  assert.ok(handlerPhoto.selfieCheckIn);
+  await admin.delete('/api/attendance/'+handlerRow._id+'/selfie/check-in').expect(200);
   assert.deepEqual(fs.readdirSync(tmp).sort(),before);
   const failure=mock.method(Attendance,'create',async()=>{throw new Error('Simulated attendance save failure');});
   try {await m.post('/api/attendance/check-in').field('gps',JSON.stringify(gps())).attach('selfie',bytes,'selfie.png').expect(500);} finally {failure.mock.restore();}
@@ -3172,4 +3188,44 @@ test('Saving an individual employee social account persists immediately without 
   await viewer.patch('/api/records/social-accounts/'+created._id).send({assignedTo:employee._id}).expect(400);
   await admin.patch('/api/employees/'+owner._id).send({name:'Unconfirmed Personal Change'}).expect(403);
   assert.equal((await admin.get('/api/employees/'+owner._id).expect(200)).body.name,owner.name);
+});
+
+test('Selfie cleanup waits for the scheduled run and deletes only expired selfies', async () => {
+  const {attendanceSelfieExpiry, cleanupAttendanceSelfies, startAttendanceSelfieCleanup} = await import('../src/utils/attendanceSelfies.js');
+  const {saveFile} = await import('../src/utils/files.js');
+  const now = new Date('2026-12-31T03:30:00.000Z');
+  assert.equal(attendanceSelfieExpiry(new Date('2026-12-30T18:29:59.999Z')).toISOString(),now.toISOString());
+  const tomorrow = attendanceSelfieExpiry(new Date('2026-12-30T18:30:00.000Z'));
+  assert.equal(tomorrow.toISOString(),'2027-01-01T03:30:00.000Z');
+  const Attendance = mongoose.model('Attendance');
+  const savePhoto = () => saveFile({buffer:attendanceTestPhoto, originalname:'test.png',size:attendanceTestPhoto.length},{photo:true}).file;
+  const expired = savePhoto(), fresh = savePhoto(), legacy = savePhoto(), prePolicy = savePhoto(), unrelated = savePhoto();
+  const previous = await Attendance.create({employee: new mongoose.Types.ObjectId(), date: '2026-12-29',
+    status: 'present', hours: 8, gpsCheckIn: {latitude: 25.6}, selfieCheckIn: prePolicy});
+  const find = mock.method(Attendance, 'find');
+  try {
+    const stop = startAttendanceSelfieCleanup();
+    await stop();
+    assert.equal(find.mock.callCount(), 0);
+  } finally {find.mock.restore();}
+  const row = await Attendance.create({employee:new mongoose.Types.ObjectId(),date:'2026-12-30',status:'present',hours:8,
+    gpsCheckIn:{latitude:25.6, longitude:85.1}, inPhoto:legacy, selfieCheckIn:expired,selfieCheckInExpiresAt:now,
+    selfieCheckOut:fresh,selfieCheckOutExpiresAt:tomorrow});
+  await cleanupAttendanceSelfies(new Date(now.getTime()-1));
+  assert.ok(fs.existsSync(path.join(tmp,expired)));
+  assert.ok(fs.existsSync(path.join(tmp,legacy)));
+  await cleanupAttendanceSelfies(now);
+  await cleanupAttendanceSelfies(now);
+  const saved = await Attendance.findById(row._id).select('+inPhoto +selfieCheckIn +selfieCheckOut +selfieCheckInExpiresAt');
+  assert.equal(saved.inPhoto,legacy);assert.equal(saved.selfieCheckIn,undefined);assert.equal(saved.selfieCheckInExpiresAt,undefined);
+  assert.equal(saved.selfieCheckOut,fresh);assert.equal(saved.hours,8);assert.equal(saved.gpsCheckIn.latitude,25.6);
+  assert.ok(!fs.existsSync(path.join(tmp,expired)));assert.ok(fs.existsSync(path.join(tmp,fresh)));
+  assert.ok(fs.existsSync(path.join(tmp,unrelated)));
+  assert.ok(fs.existsSync(path.join(tmp,legacy)));
+  assert.ok(fs.existsSync(path.join(tmp,prePolicy)));
+  await admin.delete('/api/attendance/' + previous._id + '/selfie/check-in').expect(200);
+  assert.ok(!fs.existsSync(path.join(tmp,prePolicy)));
+  const preserved = await Attendance.findById(previous._id);
+  assert.equal(preserved.hours, 8);
+  assert.equal(preserved.gpsCheckIn.latitude, 25.6);
 });

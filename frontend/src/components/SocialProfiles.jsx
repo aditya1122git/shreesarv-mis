@@ -8,6 +8,15 @@ const icon = {
   X: 'x-twitter',
   YouTube: 'youtube'
 };
+export function formatSocialHandle(username) {
+  const handle = String(username ?? '').trim().replace(/^(?:@\s*)+/, '');
+  return handle ? '@' + handle : '';
+}
+
+export function formatSocialAccountName(title) {
+  return typeof title === 'string' ? title.replace(/^\s*@(?:\s*@)+\s*/, '@') : title;
+}
+
 export function SocialPlatformIcon({
   platform
 }) {
@@ -24,10 +33,10 @@ export async function saveEmployeeSocialAccount(employeeId, account, recordId) {
 export function SocialAccountLinks({
   accounts = []
 }) {
-  return <div className="social-profile-links">{accounts.filter(account => account.url).map(account => <a key={account._id || account.platform + account.username} href={account.url} target="_blank" rel="noopener noreferrer" title={account.platform + ' profile'}><SocialPlatformIcon platform={account.platform} /><span>{account.platform}<strong>{account.platform === 'Facebook' ? account.title || 'Open profile' : account.username ? '@' + String(account.username).trim().replace(/^@+/, '') : account.title || 'Open profile'}</strong></span><Icon name="arrow-up-right-from-square" /></a>)}</div>;
+  return <div className="social-profile-links">{accounts.filter(account => account.url).map(account => <a key={account._id || account.platform + account.username} href={account.url} target="_blank" rel="noopener noreferrer" title={account.platform + ' profile'}><SocialPlatformIcon platform={account.platform} /><span>{account.platform}<strong>{account.platform === 'Facebook' ? formatSocialAccountName(account.title) || 'Open profile' : formatSocialHandle(account.username) || formatSocialAccountName(account.title) || 'Open profile'}</strong></span><Icon name="arrow-up-right-from-square" /></a>)}</div>;
 }
 export function EmployeeSocialFields({ accounts, onChange, onAdd, onEdit }) {
-  return <section className="detail-section employee-social-fields"><div className="d-flex justify-content-between align-items-center gap-2"><h3>Social accounts & profile links</h3><button type="button" className="btn btn-white btn-sm" onClick={onAdd}><Icon name="plus" /> Add account</button></div>{accounts.map((account, index) => <article className="social-account-row" key={account._id || index}><div className="d-flex align-items-center justify-content-between gap-2"><div className="social-account-heading"><SocialPlatformIcon platform={account.platform} /><strong>{account.title || account.platform + ' account'}</strong></div><div className="d-flex gap-2"><button type="button" className="icon-btn" aria-label={'Edit ' + account.title + ' account'} onClick={() => onEdit(index)}><Icon name="pen" /></button><button type="button" className="icon-btn danger-hover" aria-label={'Remove ' + account.title + ' account'} onClick={() => onChange(accounts.filter((_, i) => i !== index))}><Icon name="trash" /></button></div></div><div className="employee-social-summary"><span>{account.platform}{account.platform !== 'Facebook' && account.username ? ' - @' + account.username.replace(/^@+/, '') : ''}</span><span>{Number(account.followers || 0).toLocaleString('en-IN')} {account.platform === 'YouTube' ? 'Subscribers' : 'Followers'}</span></div>{account.url && <a className="account-profile-link" href={account.url} target="_blank" rel="noopener noreferrer">{account.platform === 'YouTube' ? 'Channel URL' : 'Profile URL'} <Icon name="arrow-up-right-from-square" /><small>{account.url}</small></a>}{account.description && <p className="text-muted mt-2 mb-0">{account.description}</p>}</article>)}</section>;
+  return <section className="detail-section employee-social-fields"><div className="d-flex justify-content-between align-items-center gap-2"><h3>Social accounts & profile links</h3><button type="button" className="btn btn-white btn-sm" onClick={onAdd}><Icon name="plus" /> Add account</button></div>{accounts.map((account, index) => <article className="social-account-row" key={account._id || index}><div className="d-flex align-items-center justify-content-between gap-2"><div className="social-account-heading"><SocialPlatformIcon platform={account.platform} /><strong>{formatSocialAccountName(account.title) || account.platform + ' account'}</strong></div><div className="d-flex gap-2"><button type="button" className="icon-btn" aria-label={'Edit ' + account.title + ' account'} onClick={() => onEdit(index)}><Icon name="pen" /></button><button type="button" className="icon-btn danger-hover" aria-label={'Remove ' + account.title + ' account'} onClick={() => onChange(accounts.filter((_, i) => i !== index))}><Icon name="trash" /></button></div></div><div className="employee-social-summary"><span>{account.platform}{account.platform !== 'Facebook' && formatSocialHandle(account.username) ? ' - ' + formatSocialHandle(account.username) : ''}</span><span>{Number(account.followers || 0).toLocaleString('en-IN')} {account.platform === 'YouTube' ? 'Subscribers' : 'Followers'}</span></div>{account.url && <a className="account-profile-link" href={account.url} target="_blank" rel="noopener noreferrer">{account.platform === 'YouTube' ? 'Channel URL' : 'Profile URL'} <Icon name="arrow-up-right-from-square" /><small>{account.url}</small></a>}{account.description && <p className="text-muted mt-2 mb-0">{account.description}</p>}</article>)}</section>;
 }
 export function MySocialAccounts({
   employeeId

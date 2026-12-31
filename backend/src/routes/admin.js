@@ -1,7 +1,7 @@
 import { getFinanceOverview,getSystemOverview,getStudioRoster } from '../controllers/insightsController.js';
 import { Router } from 'express';
 import { wrap } from '../utils/helpers.js';
-import { markNotificationRead, listRoles, updateRolePermissions, listAuditLogs, listNotifications, markNotificationsRead, checkDeadlineReminders, getDashboard } from '../controllers/adminController.js';
+import { markNotificationRead, listRoles, updateRolePermissions, listAuditLogs, listNotifications, getUnreadNotificationCount, markNotificationsRead, checkDeadlineReminders, getDashboard } from '../controllers/adminController.js';
 import { assignMonitoringTask, reassignMonitoringTask, askOfficeAssistant, getWorkMonitoring, exportWorkMonitoring, getEmployeeWork } from '../controllers/workspaceController.js';
 const router = Router();
 router.get('/finance-overview',wrap(getFinanceOverview));
@@ -17,6 +17,7 @@ router.get('/roles', wrap(listRoles));
 router.put('/roles/:name', wrap(updateRolePermissions));
 router.get('/audit', wrap(listAuditLogs));
 router.patch('/notifications/:id/read', wrap(markNotificationRead));
+router.get('/notifications/unread-count', wrap(getUnreadNotificationCount));
 router.get('/notifications', wrap(listNotifications));
 router.post('/notifications/read', wrap(markNotificationsRead));
 router.post('/notifications/deadlines', wrap(checkDeadlineReminders));

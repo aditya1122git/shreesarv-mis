@@ -408,8 +408,11 @@ export function attendanceOvertimeMinutes(row, now = Date.now()) {
   }).format(new Date(row.checkIn));
   let shiftEnd = new Date(day + 'T' + end + ':00+05:30').getTime();
   if (end <= start) shiftEnd += 86400000;
+  const shiftStart = new Date(day + 'T' + start + ':00+05:30').getTime();
+  const workedFullShiftAt = new Date(row.checkIn).getTime() + (shiftEnd - shiftStart);
+  const overtimeStart = Math.max(shiftEnd, workedFullShiftAt);
   const stop = row.checkOut ? new Date(row.checkOut).getTime() : Number(now);
-  return Math.max(0, Math.floor((stop - Math.max(shiftEnd, new Date(row.checkIn).getTime())) / 60000));
+  return Math.max(0, Math.floor((stop - overtimeStart) / 60000));
 }
 
 modules['social-metrics'].fields.push(num('positiveComments', '+ve Comments'), num('negativeComments', '-ve Comments'), f('commentLinks', 'Comment Links', 'url-list', {required: true}), num('subscribersLost', 'Subscribers lost'), num('watchTimeHours', 'Watch time (hours)'), num('averageViewDurationSeconds', 'Average view duration (seconds)'), num('uniqueViewers', 'Unique viewers'));

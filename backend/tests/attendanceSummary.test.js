@@ -22,6 +22,11 @@ test('Approved leave is separate from Present/Absent and attendance takes preced
   const leaves = [{employee: 'one', startDate: '2026-12-20', endDate: '2026-12-20'}];
   const result = summary({leaves});
   assert.equal(result.counts.on_leave, 1); assert.equal(result.absentTotal, 2); assert.equal(result.total, 2);
+  const admin = summary({leaves, includeLeaveInAbsent: true});
+  assert.equal(admin.counts.on_leave, 1);
+  assert.equal(admin.counts.absent, 2);
+  assert.equal(admin.absentTotal, 3);
+  assert.equal(admin.total, 3);
   const checked = summary({leaves, records: [{employee: 'one', date: '2026-12-20', status: 'late'}]});
   assert.equal(checked.counts.on_leave, 0); assert.equal(checked.presentTotal, 1); assert.equal(checked.absentTotal, 2);
 });
