@@ -4,7 +4,7 @@ import { preparePerformanceReview } from '../utils/performance.js';
 import { z } from 'zod';
 import { today } from '../utils/helpers.js';
 import { assignedMetricAccounts, prepareSocialMetric } from '../utils/socialMetrics.js';
-import { modules, recordPrefixes, videoEditorFields, socialPlatforms } from '../../../shared/modules.js';
+import { modules, recordPrefixes, videoEditorFields, socialPlatforms, socialStoryPlatforms } from '../../../shared/modules.js';
 import { Record, User, Audit, Notification, nextCode } from '../models/index.js';
 import { fail, validId, audit } from '../utils/helpers.js';
 import { isAdmin, isMonitor, canRead, canManage, scope } from '../middleware/authorization.js';
@@ -138,11 +138,50 @@ function query(req) {
   }
   return filter;
 }
+async function exportSocialPerformance(req, res, filter, options) {
+  const stats = await Record.aggregate([{$match: filter}, {$group: {
+    _id: '$data.platform',
+    Posts: {$sum: '$data.posts'},
+    'Positive comments': {$sum: '$data.positiveComments'},
+    'Negative comments': {$sum: '$data.negativeComments'},
+    'Shares / Reposts': {$sum: {$cond: [{$eq: ['$data.platform', 'X']}, {$ifNull: ['$data.reposts', '$data.shares']}, '$data.shares']}},
+    Likes: {$sum: '$data.likes'},
+    Stories: {$sum: '$data.stories'},
+    entries: {$sum: 1}
+  }}]);
+  const metrics = ['Posts', 'Positive comments', 'Negative comments', 'Shares / Reposts', 'Likes', 'Stories'];
+  const platforms = req.query.platform ? [req.query.platform] : socialPlatforms;
+  const rows = platforms.map(platform => {
+    const row = stats.find(item => item._id === platform);
+    return {
+      Platform: platform,
+      ...Object.fromEntries(metrics.map(key => [key, row?.[key] ?? null])),
+      Stories: socialStoryPlatforms.includes(platform) ? row?.Stories ?? null : null
+    };
+  });
+  const totals = Object.fromEntries(metrics.map(key => [key, rows.reduce((sum, row) => sum + (row[key] ?? 0), 0)]));
+  await exportRows(res, 'pdf', 'Social Media Performance Report', rows, {
+    ...options,
+    periodLabel: req.query.from && req.query.from === req.query.to ? 'Date' : 'Report Period',
+    recordCount: stats.reduce((sum, row) => sum + row.entries, 0),
+    socialSummary: totals
+  });
+}
+
 export const exportRecords = async (req, res) => {
-  const rows = await Record.find(query(req)).sort({
+  const filter = query(req);
+  const {from, to, month, platform, status} = req.query;
+  const options = {
+    period: month || (from && from === to ? from : from || to ? (from || 'Start') + ' to ' + (to || 'Today') : undefined),
+    preparedBy: req.user.name,
+    filters: [platform && 'Platform: ' + platform, status && 'Status: ' + status].filter(Boolean)
+  };
+  if (req.module === 'social-metrics' && req.params.format === 'pdf') return exportSocialPerformance(req, res, filter, options);
+  const rows = await Record.find(filter).sort({
     createdAt: -1
   }).limit(10000).populate('assignedTo', 'name employeeCode');
   const fields = modules[req.module].fields.filter(field => !isMonitor(req.user) || field.key !== 'budget');
+  const exportFields = req.module === 'social-metrics' ? fields.filter(field => !['commentLinks', 'commentUrl'].includes(field.key)) : fields;
   const lookups = {};
   if (req.params.format === 'pdf') {
     const relations = [...new Set(fields.filter(field => ['relation', 'multirelation'].includes(field.type)).map(field => field.relation))];
@@ -177,7 +216,7 @@ export const exportRecords = async (req, res) => {
     const r = decorate(row, req.user);
     return {
       Code: r.code,
-      ...Object.fromEntries(fields.map(field => [field.label, fieldValue(field, row, r)])),
+      ...Object.fromEntries(exportFields.map(field => [field.label, fieldValue(field, row, r)])),
       ...(r.module === 'performance' && req.params.format === 'pdf' ? {
         'Overall score': r.score
       } : {}),
@@ -191,11 +230,7 @@ export const exportRecords = async (req, res) => {
       } : {})
     };
   });
-  await exportRows(res, req.params.format, modules[req.module].label, data, {
-    period: req.query.month || (req.query.from || req.query.to ? (req.query.from || 'Start') + ' to ' + (req.query.to || 'Today') : undefined),
-    preparedBy: req.user.name,
-    filters: [req.query.platform && 'Platform: ' + req.query.platform, req.query.status && 'Status: ' + req.query.status].filter(Boolean)
-  });
+  await exportRows(res, req.params.format, modules[req.module].label, data, options);
 };
 export const listRecords = async (req, res) => {
   const page = Math.max(1, Math.min(100000, Number(req.query.page) || 1)),
@@ -362,6 +397,7 @@ export const updateRecord = async (req, res) => {
     if (data.page && !data.account) delete row.data.account;
     if (data.account || data.page) {
       for (const key of ['username', 'url']) if (!data[key]) delete row.data[key];
+      if (!socialStoryPlatforms.includes(data.platform)) delete row.data.stories;
     }
   }
   if (data.title) row.title = data.title;

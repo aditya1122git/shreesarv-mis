@@ -1,4 +1,4 @@
-import { socialProfileUrl } from '../../../shared/modules.js';
+import { socialProfileUrl, socialStoryPlatforms } from '../../../shared/modules.js';
 import { Record, User } from '../models/index.js';
 import { canManage, isSocialEmployee, scope } from '../middleware/authorization.js';
 import { fail, validId, today } from './helpers.js';
@@ -136,6 +136,7 @@ function normalizeDailyMetrics(source, platform, existing) {
     if (data.comments !== undefined && Number(data.comments) !== positive + negative) throw fail(400, 'Total comments must equal positive plus negative comments.');
     data.positiveComments = positive; data.negativeComments = negative; data.comments = positive + negative;
   }
+  if ('stories' in data && !socialStoryPlatforms.includes(platform)) throw fail(400, 'Stories are available for Facebook and Instagram accounts.');
   if (platform === 'YouTube' && ['reposts','quotes','reach','engagements'].some(key => key in data)) throw fail(400, 'YouTube daily data does not support reposts, quotes, reach or engagements.');
   if (platform !== 'YouTube' && ['subscribersLost','watchTimeHours','averageViewDurationSeconds','uniqueViewers'].some(key => key in data)) throw fail(400, 'Choose a YouTube account for YouTube analytics fields.');
   return data;

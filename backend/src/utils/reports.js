@@ -3,6 +3,7 @@ import writeExcelFile from 'write-excel-file/node';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { fail } from './helpers.js';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const colors = {
@@ -16,6 +17,26 @@ const colors = {
 };
 const fontDir = path.join(root, 'backend/assets/report-fonts');
 const logo = [path.join(root, 'backend/assets/report-logo.png'), path.join(root, 'frontend/public/assets/shree-logo.png'), path.join(root, 'frontend/dist/assets/shree-logo.png')].find(file => fs.existsSync(file));
+const require = createRequire(import.meta.url);
+const platformBrands = {
+  Facebook: ['facebook', '#1877f2', '#eaf3ff'],
+  Instagram: ['instagram', '#c13584', '#fcecf5'],
+  X: ['x-twitter', colors.navy, '#edf2f8'],
+  YouTube: ['youtube', '#d72630', '#fff0eb']
+};
+const platformIconCache = new Map();
+function platformReportIcon(platform) {
+  if (!Object.hasOwn(platformBrands, platform)) return null;
+  if (platformIconCache.has(platform)) return platformIconCache.get(platform);
+  const [name, color, background] = platformBrands[platform];
+  const packageDir = path.dirname(require.resolve('@fortawesome/fontawesome-free/package.json'));
+  const svg = fs.readFileSync(path.join(packageDir, 'svgs', 'brands', name + '.svg'), 'utf8');
+  const [, width, height] = svg.match(/viewBox="0 0 (\d+) (\d+)"/);
+  const paths = [...svg.matchAll(/<path\b[^>]*\bd="([^"]+)"/g)].map(match => match[1]);
+  const icon = {width: Number(width), height: Number(height), color, background, paths};
+  platformIconCache.set(platform, icon);
+  return icon;
+}
 const dateFormat = new Intl.DateTimeFormat('en-IN', {
   timeZone: 'Asia/Kolkata',
   day: '2-digit',
@@ -191,18 +212,20 @@ export async function exportRows(res, format, title, rows, options = {}) {
       const heading = wrap(title, width, 24, 'Strong');
       linesAt(heading, margin, 103, width, 24, colors.navy, 'Strong', 32);
       y = 103 + heading.length * 32 + 5;
-      const subtitle = options.preview ? 'Preview of the report design. Sample records are illustrative.' : 'A clear view of your company operations.';
+      const subtitle = options.preview ? 'Preview of the report design. Sample records are illustrative.' : options.socialSummary ? 'Daily social activity by platform' : 'A clear view of your company operations.';
       text(subtitle, margin, y, width, 8.5, colors.muted);
       y += 26;
       const gap = 12,
         statWidth = (width - gap * 2) / 3;
       const period = options.period ? formatValue('Period', options.period) : 'Selected records';
-      const stats = [['RECORDS', numberFormat.format(rows.length)], ['REPORT PERIOD', period], ['GENERATED', dateFormat.format(generated)]];
+      const stats = [['RECORDS', numberFormat.format(options.recordCount ?? rows.length)], [(options.periodLabel || 'Report Period').toUpperCase(), period], ['GENERATED', dateFormat.format(generated)]];
       stats.forEach(([label, value], i) => {
         const x = margin + i * (statWidth + gap);
         doc.roundedRect(x, y, statWidth, 52, 9).fill(colors.pale);
         text(label, x + 12, y + 9, statWidth - 24, 7.2, colors.muted, 'Strong');
-        text(value, x + 12, y + 26, statWidth - 24, 11, colors.blue, 'Strong');
+        const valueWidth = statWidth - 24;
+        if (options.socialSummary) linesAt(wrap(value, valueWidth, 9, 'Strong'), x + 12, y + 24, valueWidth, 9, colors.blue, 'Strong', 11);
+        else text(value, x + 12, y + 26, valueWidth, 11, colors.blue, 'Strong');
       });
       y += 66;
       const details = [options.preparedBy ? 'Exported by ' + options.preparedBy : '', ...(options.filters || [])].filter(Boolean).join(' | ');
@@ -377,6 +400,67 @@ export async function exportRows(res, format, title, rows, options = {}) {
       }
     });
   }
+  function socialPerformanceTable(totals) {
+    const columns = ['Platform', 'Posts', 'Positive comments', 'Negative comments', 'Shares / Reposts', 'Likes', 'Stories'];
+    const weights = [1.25, .85, 1.2, 1.2, 1.2, .9, .75];
+    const weightTotal = weights.reduce((sum, w) => sum + w, 0);
+    let x = margin;
+    const cells = weights.map(weight => {
+      const w = width * weight / weightTotal;
+      const cell = {x, w};
+      x += w;
+      return cell;
+    });
+    function row(values, background, color, size, font, platformIcon) {
+      const inset = index => index === 0 && platformIcon ? 24 : 7;
+      const lines = values.map((value, index) => wrap(value, cells[index].w - inset(index) - 7, size, font));
+      const leading = size * 1.45;
+      const height = Math.max(42, Math.max(...lines.map(cell => cell.length)) * leading + 14);
+      ensure(height);
+      doc.rect(margin, y, width, height).fill(background);
+      cells.forEach(({x, w}, index) => {
+        doc.rect(x, y, w, height).strokeColor('#ffffff').lineWidth(.8).stroke();
+        const top = y + (height - lines[index].length * leading) / 2;
+        if (index === 0 && platformIcon) {
+          const scale = 12 / Math.max(platformIcon.width, platformIcon.height);
+          const iconX = x + 7 + (12 - platformIcon.width * scale) / 2;
+          const iconY = y + (height - platformIcon.height * scale) / 2;
+          doc.save().translate(iconX, iconY).scale(scale);
+          for (const pathData of platformIcon.paths) doc.path(pathData).fill(platformIcon.color);
+          doc.restore();
+        }
+        const left = inset(index);
+        linesAt(lines[index], x + left, top, w - left - 7, size, color, font, leading);
+      });
+      if (platformIcon) doc.rect(margin, y, 3, height).fill(platformIcon.color);
+      y += height;
+    }
+    row(columns, '#ffb74f', colors.navy, 8.4, 'Strong');
+    rows.forEach(entry => {
+      const icon = platformReportIcon(entry.Platform);
+      row(columns.map(key => formatValue(key, entry[key])), icon?.background || colors.pale,
+        colors.ink, 9.4, 'Strong', icon);
+    });
+    row(['Total', ...columns.slice(1).map(key => formatValue(key, totals[key]))], colors.navy, '#ffd59e', 9.4, 'Strong');
+    y += 20;
+    const highlights = ['Posts', 'Likes', 'Positive comments', 'Shares / Reposts'];
+    const gap = 8;
+    const tileWidth = (width - gap * (highlights.length - 1)) / highlights.length;
+    ensure(77);
+    highlights.forEach((key, index) => {
+      const x = margin + (tileWidth + gap) * index;
+      doc.roundedRect(x, y, tileWidth, 60, 8).fill(colors.pale);
+      doc.roundedRect(x + 9, y + 9, 16, 3, 1.5).fill(colors.orange);
+      const value = formatValue(key, totals[key]);
+      const measured = doc.font('Strong').fontSize(13).widthOfString(value);
+      const size = Math.min(13, 13 * (tileWidth - 18) / measured);
+      text(value, x + 9, y + 20, tileWidth - 18, size, colors.blue, 'Strong');
+      text(key, x + 9, y + 46, tileWidth - 18, 7.6, colors.muted, 'Strong');
+    });
+    y += 74;
+    text('Shares / Reposts uses reposts for X and shares for other platforms.', margin, y, width, 7.8, colors.muted);
+    text('Platform icons: Font Awesome Free (CC BY 4.0).', margin, y + 12, width, 7, colors.muted);
+  }
   startPage(true);
   if (!rows.length) {
     ensure(190);
@@ -391,7 +475,8 @@ export async function exportRows(res, format, title, rows, options = {}) {
     const explanation = 'Try another reporting period or add records in your MIS.';
     doc.font('Body').fontSize(8.5);
     text(explanation, center - doc.widthOfString(explanation) / 2, y + 115, width / 2 + 35, 8.5, colors.muted);
-  } else if (table) tableRows();else cards();
+  } else if (options.socialSummary) socialPerformanceTable(options.socialSummary);
+  else if (table) tableRows();else cards();
   const pages = doc.bufferedPageRange();
   for (let i = 0; i < pages.count; i++) {
     doc.switchToPage(pages.start + i);

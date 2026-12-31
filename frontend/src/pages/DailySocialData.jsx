@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router-dom';
 import { LineChart, Line, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { api, download, day, today } from '../api.js';
 import { useApp } from '../context.jsx';
-import { PageHead, Icon, Confirm, Loading, ErrorBox, Empty } from '../components/UI.jsx';
+import { PageHead, Icon, Confirm, Loading, ErrorBox, Empty, Modal } from '../components/UI.jsx';
 import { SocialPlatformIcon, formatSocialHandle } from '../components/SocialProfiles.jsx';
 import SocialMetricForm, { socialEntryFields } from '../components/SocialMetricForm.jsx';
 import RecordDetail from '../components/RecordDetail.jsx';
@@ -44,6 +44,7 @@ export default function DailySocialData() {
     [refresh, setRefresh] = useState(0),
     [form, setForm] = useState(null),
     [detail, setDetail] = useState(null),
+    [commentRecord, setCommentRecord] = useState(null),
     [archive, setArchive] = useState(null),[bulk,setBulk]=useState(false);
   const query = new URLSearchParams({
     platform,
@@ -137,7 +138,7 @@ export default function DailySocialData() {
       <button type="button" className="btn btn-primary" onClick={() => exportData("excel")}><Icon name="file-excel" /> Excel</button>
     </div>
   </div>
-  {!data && !error ? <Loading /> : data?.rows.length ? <><div className="table-responsive"><table className="table align-middle social-metric-table"><thead><tr><th>DATE</th><th>PLATFORM</th><th>ACCOUNT & PROFILE</th><th>HANDLER</th>{columns.map(([key,label]) => <th key={key}>{label.toUpperCase()}</th>)}<th>COMMENT LINKS</th><th>DAILY WORK NOTES</th><th>ACTIONS</th></tr></thead><tbody>{data.rows.map(record => <tr key={record._id}><td>{day(record.data.entryDate)}</td><td><div className="platform-cell"><span className={'platform-badge platform-' + record.data.platform?.toLowerCase()}><SocialPlatformIcon platform={record.data.platform} /></span>{record.data.platform}</div></td><td><button className="record-title" onClick={() => open(record)}>{record.title}</button>{record.data.url && <a className="account-profile-link" href={record.data.url} target="_blank" rel="noopener noreferrer">{formatSocialHandle(record.data.username) || 'Open profile'} <Icon name="arrow-up-right-from-square" /></a>}</td><td>{record.assignedTo?.name || record.createdBy?.name || 'Unassigned'}<small className="d-block text-muted">{record.assignedTo?.employeeCode}</small></td>{columns.map(([key]) => <td key={key}>{!socialEntryFields(record.data.platform).some(([field]) => field === key) || record.data[key] === undefined ? '-' : number(record.data[key])}</td>)}<td><DailyCommentLinks record={record} /></td><td><div className="text-wrap text-break" style={{minWidth: "12rem"}}>{record.data.description || "-"}</div></td><td><div className="row-actions"><button className="icon-btn" aria-label={'View ' + record.title} onClick={() => open(record)}><Icon name="eye" /></button>{write && <button className="icon-btn" aria-label={'Edit ' + record.title} onClick={() => setForm({
+  {!data && !error ? <Loading /> : data?.rows.length ? <><div className="table-responsive"><table className="table align-middle social-metric-table"><thead><tr><th>DATE</th><th>PLATFORM</th><th>ACCOUNT & PROFILE</th><th>HANDLER</th>{columns.map(([key,label]) => <th key={key}>{label.toUpperCase()}</th>)}<th>COMMENT LINKS</th><th>DAILY WORK NOTES</th><th>ACTIONS</th></tr></thead><tbody>{data.rows.map(record => <tr key={record._id}><td>{day(record.data.entryDate)}</td><td><div className="platform-cell"><span className={'platform-badge platform-' + record.data.platform?.toLowerCase()}><SocialPlatformIcon platform={record.data.platform} /></span>{record.data.platform}</div></td><td><button className="record-title" onClick={() => open(record)}>{record.title}</button>{record.data.url && <a className="account-profile-link" href={record.data.url} target="_blank" rel="noopener noreferrer">{formatSocialHandle(record.data.username) || 'Open profile'} <Icon name="arrow-up-right-from-square" /></a>}</td><td>{record.assignedTo?.name || record.createdBy?.name || 'Unassigned'}<small className="d-block text-muted">{record.assignedTo?.employeeCode}</small></td>{columns.map(([key]) => <td key={key}>{!socialEntryFields(record.data.platform).some(([field]) => field === key) || record.data[key] === undefined ? '-' : number(record.data[key])}</td>)}<td><CommentLinksButton record={record} onOpen={() => setCommentRecord(record)} /></td><td><div className="text-wrap text-break" style={{minWidth: "12rem"}}>{record.data.description || "-"}</div></td><td><div className="row-actions"><button className="icon-btn" aria-label={'View ' + record.title} onClick={() => open(record)}><Icon name="eye" /></button>{write && <button className="icon-btn" aria-label={'Edit ' + record.title} onClick={() => setForm({
                       record,
                       platform: ''
                     })}><Icon name="pen" /></button>}{manager && <button className="icon-btn danger-hover" aria-label={'Archive ' + record.title} onClick={() => setArchive(record)}><Icon name="box-archive" /></button>}</div></td></tr>)}</tbody></table></div><div className="pagination-row"><span>{data.total} daily entries</span><div><button className="btn btn-primary btn-sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button><span>{page} / {data.pages || 1}</span><button className="btn btn-primary btn-sm" disabled={page >= data.pages} onClick={() => setPage(page + 1)}>Next</button></div></div></> : !error && <Empty title="No daily records found" text="Adjust the filters or use Add Daily Data to record today's results." />}</div>
@@ -145,7 +146,7 @@ export default function DailySocialData() {
 <ReachViewsGraph manager={manager} employees={employees} refresh={refresh} />{form && <SocialMetricForm key={form.record?._id || form.source || 'new-' + form.platform} record={form.record} platformPreset={form.platform} sourcePreset={form.source||''} onClose={() => setForm(null)} onSaved={saved} />} {detail && <RecordDetail record={detail} module={module} onClose={() => setDetail(null)} onChanged={() => {
       reload();
       open(detail);
-    }} />}{archive && <Confirm title="Archive daily entry?" text={archive.title + ' will be removed from the active daily ledger.'} onClose={() => setArchive(null)} onConfirm={async () => {
+    }} />}{commentRecord && <CommentLinksModal record={commentRecord} onClose={() => setCommentRecord(null)} />}{archive && <Confirm title="Archive daily entry?" text={archive.title + ' will be removed from the active daily ledger.'} onClose={() => setArchive(null)} onConfirm={async () => {
       await api('/records/social-metrics/' + archive._id, {
         method: 'DELETE'
       });
@@ -153,12 +154,32 @@ export default function DailySocialData() {
     }} />}</>;
 }
 
-function DailyCommentLinks({ record }) {
+function getCommentLinks(record) {
   const {commentLinks, commentUrl} = record.data;
-  const urls = (commentLinks?.length ? commentLinks : [commentUrl]).filter(url => typeof url === 'string' && /^https?:\/\//i.test(url));
-  if (!urls.length) return "-";
-  return urls.map((url, index) => <a className="account-profile-link" key={index} href={url}
-    target="_blank" rel="noopener noreferrer">Comment {index + 1} <Icon name="arrow-up-right-from-square" /></a>);
+  const urls = Array.isArray(commentLinks) && commentLinks.length ? commentLinks : [commentUrl];
+  return urls.filter(url => typeof url === 'string' && /^https?:\/\//i.test(url));
+}
+
+function CommentLinksButton({record, onOpen}) {
+  const count = getCommentLinks(record).length;
+  if (!count) return '-';
+  return <button type="button" className="btn btn-primary btn-sm" onClick={onOpen}
+    title={'View ' + count + ' comment links'} aria-label={'View ' + count + ' comment links for ' + record.title}>
+    <Icon name="link" />
+  </button>;
+}
+
+function CommentLinksModal({record, onClose}) {
+  return <Modal title="Comment Links" onClose={onClose}>
+    <p className="text-muted">{record.title} · {day(record.data.entryDate)}</p>
+    <ol className="list-group list-group-numbered">
+      {getCommentLinks(record).map((url, index) => <li className="list-group-item text-break" key={index}>
+        <a className="ms-2" href={url} target="_blank" rel="noopener noreferrer" aria-label={'Open comment link ' + (index + 1)}>
+          {url} <Icon name="arrow-up-right-from-square" />
+        </a>
+      </li>)}
+    </ol>
+  </Modal>;
 }
 
 function PlatformIconFilter({ label, value, onChange }) {
