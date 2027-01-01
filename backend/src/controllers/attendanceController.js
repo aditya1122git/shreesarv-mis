@@ -348,6 +348,30 @@ export const reviewLeave = async (req, res) => {
   await audit(req, 'Reviewed leave', 'leaves', reviewed._id);
   res.json(reviewed);
 };
+export const deleteLeaveRequest = async (req, res) => {
+  if (!isHR(req.user)) throw fail(403, 'Only HR and Super Admin can delete leave requests.');
+  const id = validId(req.params.id);
+  await mongoose.connection.transaction(async session => {
+    const leave = await Leave.findOneAndDelete({_id: id}, {session});
+    if (!leave) throw fail(404, 'Leave request not found.');
+
+    if (leave.status === 'approved') {
+      const credit = leave.type === 'unpaid' ? {} : {['leaveBalance.' + leave.type]: leave.days};
+      await User.updateOne({_id: leave.employee}, {$inc: {leaveRevision: 1, ...credit}}, {session});
+    }
+
+    await Audit.create([{
+      actor: req.user._id,
+      name: req.user.name,
+      action: 'Deleted leave request',
+      module: 'leaves',
+      recordId: id,
+      ip: req.ip
+    }], {session});
+  });
+  res.json({message: 'Leave request deleted.'});
+};
+
 export const saveManualAttendance = async (req, res) => {
   if (!isHR(req.user)) throw fail(403, 'Only HR and Super Admin can enter manual attendance.');
   const data = parse(z.object({

@@ -1,11 +1,11 @@
 import UpdatePassword from '../components/UpdatePassword.jsx';
 import { MySocialAccounts } from '../components/SocialProfiles.jsx';
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { modules } from '../../../shared/modules.js';
 import { api, privateUrl, day, label } from '../api.js';
 import { useApp } from '../context.jsx';
-import { PageHead, Icon, Avatar, Badge, Loading, ErrorBox, Empty } from '../components/UI.jsx';
+import { PageHead, Icon, Avatar, Badge, Loading, ErrorBox, Empty, Modal } from '../components/UI.jsx';
 export function Roles() {
   const {
       admin,
@@ -168,6 +168,7 @@ export function Profile() {
               }}>Cancel</button><button className="btn btn-primary" disabled={busy}>Save</button></div> : <button type="button" className="btn btn-primary" disabled={busy} onClick={() => setEditingProfile(true)}>Update</button>}</form></section>{['Media Person', 'Social Media Handler'].includes(user.role) && <MySocialAccounts employeeId={user._id} />}</div></div>{passwordOpen && <UpdatePassword onClose={() => setPasswordOpen(false)} />}</>;
 }
 export function Notifications() {
+  const navigate = useNavigate();
   const {
       notify,
       monitor
@@ -175,13 +176,38 @@ export function Notifications() {
     [rows, setRows] = useState(null),
     [error, setError] = useState(null),
     [busy, setBusy] = useState(false),
-    [category, setCategory] = useState('');
+    [category, setCategory] = useState(''),
+    [opening, setOpening] = useState(null),
+    [opened, setOpened] = useState(null);
   const load = () => api('/notifications').then(setRows).catch(setError);
   useEffect(() => {
     load();
   }, []);
   const notificationCategory = row => row.link?.startsWith('/modules/') ? row.link.split('/')[2].split('?')[0] : row.link === '/attendance' ? 'attendance' : 'general';
   const filtered = (rows || []).filter(row => !category || notificationCategory(row) === category);
+
+  async function openNotification(event, row) {
+    const newTab = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+    if (!newTab) event.preventDefault();
+    if (opening) return;
+    setError(null);
+    setOpening(row._id);
+    try {
+      if (!row.read) {
+        await api('/notifications/' + row._id + '/read', {method: 'PATCH'});
+        setRows(previous => previous.map(item => item._id === row._id ? {...item, read: true} : item));
+        window.dispatchEvent(new Event('mis-notifications-changed'));
+      }
+      if (newTab) return;
+      if (row.link) navigate(row.link);
+      else setOpened(row);
+    } catch (error) {
+      setError(error);
+    } finally {
+      setOpening(null);
+    }
+  }
+
   return <><PageHead eyebrow="STAY IN THE LOOP" title="Notifications" description="Assignments, leave decisions and updates that matter to you.">{!monitor && <button className="btn btn-white" disabled={busy} onClick={async () => {
         setBusy(true);
         try {
@@ -210,14 +236,11 @@ export function Notifications() {
         } finally {
           setBusy(false);
         }
-      }}><Icon name="check-double" /> Mark all as read</button></PageHead>{error && <ErrorBox error={error} />}<section className="panel"><div className="list-toolbar"><select className="form-select filter-select" aria-label="Notification category" value={category} onChange={event => setCategory(event.target.value)}><option value="">All categories</option>{[...new Set((rows || []).map(notificationCategory))].map(value => <option key={value} value={value}>{label(value)}</option>)}</select></div>{!rows ? <Loading /> : filtered.length ? <div className="notifications-list">{filtered.map(r => <Link key={r._id} to={r.link || '/'} onClick={() => {
-          if (!r.read) api('/notifications/' + r._id + '/read', {
-            method: 'PATCH'
-          }).then(() => {
-            setRows(previous => previous.map(row => row._id === r._id ? {...row, read: true} : row));
-            window.dispatchEvent(new Event('mis-notifications-changed'));
-          }).catch(() => {});
-        }} className={`notification-item ${!r.read ? 'unread' : ''}`}><span className="notification-icon"><Icon name="bell" /></span><div><strong>{r.title}</strong><p>{r.message}</p><small>{day(r.createdAt)}</small></div>{!r.read && <span className="live-dot" />}<Icon name="chevron-right" /></Link>)}</div> : <Empty title="You’re all caught up" text="New assignments and updates will appear here." />}</section></>;
+      }}><Icon name="check-double" /> Mark all as read</button></PageHead>{error && <ErrorBox error={error} />}<section className="panel"><div className="list-toolbar"><select className="form-select filter-select" aria-label="Notification category" value={category} onChange={event => setCategory(event.target.value)}><option value="">All categories</option>{[...new Set((rows || []).map(notificationCategory))].map(value => <option key={value} value={value}>{label(value)}</option>)}</select></div>{!rows ? <Loading /> : filtered.length ? <div className="notifications-list">{filtered.map(r => <Link key={r._id} to={r.link || '/notifications'} onClick={event => openNotification(event, r)}
+          aria-busy={opening === r._id || undefined} className={`notification-item ${!r.read ? 'unread' : ''}`}><span className="notification-icon"><Icon name="bell" /></span><div><strong>{r.title}</strong><p>{r.message}</p><small>{day(r.createdAt)}</small></div>{!r.read && <span className="live-dot" />}<Icon name="chevron-right" /></Link>)}</div> : <Empty title="You’re all caught up" text="New assignments and updates will appear here." />}</section>
+    {opened && <Modal title={opened.title} onClose={() => setOpened(null)}>
+      <p>{opened.message}</p><small className="text-muted">{day(opened.createdAt)}</small>
+    </Modal>}</>;
 }
 export function AuditPage() {
   const {

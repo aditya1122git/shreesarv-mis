@@ -296,6 +296,31 @@ test('Leave approvals deduct once and retain balance on replay', async () => {
   assert.equal((await User.findById(employee._id)).leaveBalance.annual, 17);
   assert.equal((await Leave.findById(leave._id)).status, 'approved');
 });
+test('Confirmed leave deletion removes the request and credits approved days only once', async () => {
+  const owner = peer._id;
+  const balanceBefore = (await User.findById(owner)).leaveBalance.casual;
+  const startDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  const leave = await Leave.create({employee: owner, type: 'casual', startDate, endDate: startDate, days: 1, reason: 'Deletion verification'});
+  const url = '/api/attendance/leaves/' + leave._id;
+  await other.delete(url).expect(403);
+  assert.ok(await Leave.exists({_id: leave._id}));
+  await admin.post(url + '/review').send({decision: 'approved'}).expect(200);
+  assert.equal((await User.findById(owner)).leaveBalance.casual, balanceBefore - 1);
+  const results = await Promise.all([admin.delete(url), admin.delete(url)]);
+  assert.deepEqual(results.map(result => result.status).sort(), [200, 404]);
+  assert.equal(await Leave.exists({_id: leave._id}), null);
+  assert.equal((await User.findById(owner)).leaveBalance.casual, balanceBefore);
+  assert.equal(await mongoose.model('Audit').countDocuments({module: 'leaves', recordId: String(leave._id), action: 'Deleted leave request'}), 1);
+
+  const pending = await Leave.create({employee: owner, type: 'casual', startDate, endDate: startDate, days: 1, reason: 'Pending deletion'});
+  const pendingUrl = '/api/attendance/leaves?includePendingCount=1';
+  const before = (await admin.get(pendingUrl).expect(200)).body.pendingCount;
+  await admin.delete('/api/attendance/leaves/' + pending._id).expect(200);
+  const after = (await admin.get(pendingUrl).expect(200)).body;
+  assert.equal(after.pendingCount, before - 1);
+  assert.ok(!after.leaves.some(row => row._id === String(pending._id)));
+  assert.equal((await User.findById(owner)).leaveBalance.casual, balanceBefore);
+});
 test('Validation, finance payments, payroll uniqueness and exports', async () => {
   await admin.post('/api/records/social-accounts').send({
     title: 'Unsupported',
@@ -903,6 +928,8 @@ test('Monthly attendance exports, per-record audit and individual notifications 
   await other.patch('/api/notifications/' + notification._id + '/read').expect(404);
   await worker.patch('/api/notifications/' + notification._id + '/read').expect(200);
   assert.equal((await mongoose.model('Notification').findById(notification._id)).read, true);
+  assert.equal((await worker.get('/api/notifications/unread-count').expect(200)).body.count, unreadBefore - 1);
+  await worker.patch('/api/notifications/' + notification._id + '/read').expect(200);
   assert.equal((await worker.get('/api/notifications/unread-count').expect(200)).body.count, unreadBefore - 1);
   const task = await Record.findOne({
     module: 'tasks',

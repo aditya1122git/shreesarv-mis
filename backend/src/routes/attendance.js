@@ -5,7 +5,7 @@ import { getLocationPolicy, saveOfficeLocation, saveUserRadius } from '../contro
 import { Router } from 'express';
 import { wrap } from '../utils/helpers.js';
 import { requireAttendanceAccess } from '../middleware/authorization.js';
-import { checkAttendanceLocation, deleteAttendance, saveManualAttendance, listAttendance, getTodayAttendance, checkIn, checkOut, exportAttendanceReport, listLeaveRequests, requestLeave, reviewLeave } from '../controllers/attendanceController.js';
+import { checkAttendanceLocation, deleteAttendance, saveManualAttendance, listAttendance, getTodayAttendance, checkIn, checkOut, exportAttendanceReport, listLeaveRequests, requestLeave, reviewLeave, deleteLeaveRequest } from '../controllers/attendanceController.js';
 import { attendanceDeleteLimit } from '../middleware/security.js';
 const router = Router();
 router.use(requireAttendanceAccess);
@@ -26,4 +26,5 @@ router.get('/report/:format', wrap(exportAttendanceReport));
 router.get('/leaves', wrap(listLeaveRequests));
 router.post('/leaves', wrap(requestLeave));
 router.post('/leaves/:id/review', wrap(reviewLeave));
+router.delete('/leaves/:id', wrap(deleteLeaveRequest));
 export default router;
