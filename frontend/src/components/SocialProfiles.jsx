@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
+import { socialPlatforms } from '../../../shared/modules.js';
 import { Icon, ErrorBox } from './UI.jsx';
 const icon = {
   Facebook: 'facebook',
@@ -22,6 +23,80 @@ export function SocialPlatformIcon({
 }) {
   return <i className={'fa-brands fa-' + icon[platform]} aria-hidden="true" />;
 }
+export const accountKey = account => account.kind + ':' + account._id;
+
+export function FilterPopover({className = '', label, display, disabled = false, onOpen, children}) {
+  const ref = useRef(null);
+  function close(restoreFocus = false) {
+    const dropdown = ref.current;
+    if (!dropdown?.open) return;
+    if (restoreFocus) dropdown.querySelector('summary').focus();
+    dropdown.open = false;
+  }
+  useEffect(() => {
+    function outside(event) {
+      if (!ref.current?.contains(event.target)) close();
+    }
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, []);
+  return <details ref={ref} className={'social-filter-popover ' + className}
+    onToggle={event => {if (event.currentTarget.open) onOpen?.();}}
+    onBlur={event => {
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) close();
+    }}
+    onKeyDown={event => {
+      if (event.key === 'Escape' && event.currentTarget.open) {
+        event.stopPropagation();
+        close(true);
+      }
+    }}>
+    <summary className="form-select" aria-label={label} aria-disabled={disabled || undefined}
+      onClick={event => {if (disabled) event.preventDefault();}}>
+      {display}
+    </summary>
+    {children(close)}
+  </details>;
+}
+
+function PlatformOption({platform, name, small = false}) {
+  return <><span className={'social-platform-option-icon platform-' + (platform.toLowerCase() || 'all') + (small ? ' is-small' : '')}>
+    {platform ? <SocialPlatformIcon platform={platform} /> : <Icon name="table-cells-large" />}
+  </span><span className="text-truncate">{name}</span></>;
+}
+
+function FilterOptions({label, options, value, onChange, small, disabled}) {
+  const selected = options.find(option => option.value === value) || options[0];
+  const display = <PlatformOption platform={selected.platform} name={selected.name} small={small} />;
+  return <FilterPopover label={label + ', ' + selected.name} display={display} disabled={disabled}>
+    {close => <div className="social-filter-options">
+      {options.map(option => <button key={option.value} type="button" title={option.name}
+        aria-pressed={option.value === value} onClick={() => {
+          onChange(option.value);
+          close(true);
+        }}><PlatformOption platform={option.platform} name={option.name} small={small} /></button>)}
+    </div>}
+  </FilterPopover>;
+}
+
+export function PlatformDropdown({value, onChange}) {
+  const options = ['', ...socialPlatforms].map(name => ({value: name, platform: name, name: name || 'All platforms'}));
+  return <FilterOptions label="Platform" options={options} value={value} onChange={onChange} />;
+}
+
+export function AccountDropdown({accounts, error, platform, value, onChange, placeholder = 'All accounts', historicalAccount}) {
+  const options = [
+    {value: '', platform: '', name: accounts ? placeholder : error ? 'Accounts unavailable' : 'Loading accounts...'},
+    ...(historicalAccount ? [historicalAccount] : []),
+    ...(accounts || []).filter(item => !platform || item.platform === platform).map(item => ({
+      value: accountKey(item),
+      platform: item.platform,
+      name: formatSocialAccountName(item.title)
+    }))
+  ];
+  return <FilterOptions label="Account" options={options} value={value} onChange={onChange} small disabled={!accounts} />;
+}
+
 export async function saveEmployeeSocialAccount(employeeId, account, recordId) {
   const {assignedTo, _id, ...details} = account;
   const saved = await api('/records/social-accounts' + (recordId ? '/' + recordId : ''), {

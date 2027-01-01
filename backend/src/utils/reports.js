@@ -116,7 +116,8 @@ export async function exportRows(res, format, title, rows, options = {}) {
       Title: title,
       Author: 'Shreesarv Intelligence Tech Pvt. Ltd.',
       Subject: 'Shreesarv Office MIS report',
-      Creator: 'Shreesarv Office MIS'
+      Creator: 'Shreesarv Office MIS',
+      ...(options.socialSummary && {Keywords: 'Platform icons by Fonticons, Inc. (Font Awesome Free), https://fontawesome.com/, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/'})
     }
   });
   doc.registerFont('Body', path.join(fontDir, 'Poppins-Regular.ttf'));
@@ -400,6 +401,14 @@ export async function exportRows(res, format, title, rows, options = {}) {
       }
     });
   }
+  function drawPlatformIcon(icon, x, y, size) {
+    const scale = size / Math.max(icon.width, icon.height);
+    const left = x + (size - icon.width * scale) / 2;
+    const top = y + (size - icon.height * scale) / 2;
+    doc.save().translate(left, top).scale(scale);
+    for (const pathData of icon.paths) doc.path(pathData).fill(icon.color);
+    doc.restore();
+  }
   function socialPerformanceTable(totals) {
     const columns = ['Platform', 'Posts', 'Positive comments', 'Negative comments', 'Shares / Reposts', 'Likes', 'Stories'];
     const weights = [1.25, .85, 1.2, 1.2, 1.2, .9, .75];
@@ -421,14 +430,7 @@ export async function exportRows(res, format, title, rows, options = {}) {
       cells.forEach(({x, w}, index) => {
         doc.rect(x, y, w, height).strokeColor('#ffffff').lineWidth(.8).stroke();
         const top = y + (height - lines[index].length * leading) / 2;
-        if (index === 0 && platformIcon) {
-          const scale = 12 / Math.max(platformIcon.width, platformIcon.height);
-          const iconX = x + 7 + (12 - platformIcon.width * scale) / 2;
-          const iconY = y + (height - platformIcon.height * scale) / 2;
-          doc.save().translate(iconX, iconY).scale(scale);
-          for (const pathData of platformIcon.paths) doc.path(pathData).fill(platformIcon.color);
-          doc.restore();
-        }
+        if (index === 0 && platformIcon) drawPlatformIcon(platformIcon, x + 7, y + (height - 12) / 2, 12);
         const left = inset(index);
         linesAt(lines[index], x + left, top, w - left - 7, size, color, font, leading);
       });
@@ -457,9 +459,79 @@ export async function exportRows(res, format, title, rows, options = {}) {
       text(value, x + 9, y + 20, tileWidth - 18, size, colors.blue, 'Strong');
       text(key, x + 9, y + 46, tileWidth - 18, 7.6, colors.muted, 'Strong');
     });
-    y += 74;
-    text('Shares / Reposts uses reposts for X and shares for other platforms.', margin, y, width, 7.8, colors.muted);
-    text('Platform icons: Font Awesome Free (CC BY 4.0).', margin, y + 12, width, 7, colors.muted);
+    y += 60;
+  }
+  function socialLinksPages(sections) {
+    const headingHeight = 25;
+    const emptyRowHeight = 24;
+    const tableGap = 16;
+    const urlSize = 8.4;
+    const leading = 12;
+    const numberWidth = 36;
+    const urlWidth = width - numberWidth - 18;
+    const continuation = [];
+
+    function prepare(links) {
+      return links.map(url => {
+        const wrapped = wrap(url, urlWidth, urlSize);
+        const lines = wrapped.length > 40 ? [...wrapped.slice(0, 39), '...'] : wrapped;
+        return {url, lines, height: Math.max(emptyRowHeight, lines.length * leading + 12)};
+      });
+    }
+    function pageHeading(platform, continued = false) {
+      startPage();
+      const brand = platformReportIcon(platform);
+      doc.roundedRect(margin, y, width, 38, 7).fill(brand.background);
+      drawPlatformIcon(brand, margin + 12, y + 10, 18);
+      text(platform + (continued ? ' links - continued' : ' links'), margin + 39, y + 10, width - 51, 13, brand.color, 'Strong');
+      y += 52;
+    }
+    function linkTable(label, items, offset, limit) {
+      doc.roundedRect(margin, y, width, headingHeight, 4).fill(colors.blue);
+      text('#', margin + 10, y + 6, numberWidth - 14, 8.4, '#ffffff', 'Strong');
+      text(label, margin + numberWidth + 8, y + 6, urlWidth, 8.4, '#ffffff', 'Strong');
+      y += headingHeight;
+      let next = offset;
+      while (next < items.length && y + items[next].height <= limit) {
+        const {url, lines, height} = items[next];
+        doc.rect(margin, y, width, height).fill(next % 2 ? colors.pale : '#ffffff');
+        text(numberFormat.format(next + 1), margin + 10, y + 6, numberWidth - 14, 8, colors.muted);
+        linesAt(lines, margin + numberWidth + 8, y + 6, urlWidth, urlSize, colors.blue, 'Body', leading);
+        doc.link(margin + numberWidth, y, width - numberWidth, height, url);
+        doc.moveTo(margin, y + height).lineTo(margin + width, y + height).strokeColor(colors.line).lineWidth(.5).stroke();
+        y += height;
+        next++;
+      }
+      if (next === offset) {
+        doc.rect(margin, y, width, emptyRowHeight).fill(colors.pale);
+        text(items.length ? 'See the continuation pages.' : 'No links for this selection.', margin + 10, y + 6, width - 20, 8.4, colors.muted);
+        y += emptyRowHeight;
+      }
+      return next;
+    }
+    function fullHeight(items) {
+      return headingHeight + Math.max(emptyRowHeight, items.reduce((sum, item) => sum + item.height, 0));
+    }
+    for (const [platform, groups] of Object.entries(sections)) {
+      pageHeading(platform);
+      const tables = groups.map(({label, links}) => ({label, items: prepare(links)}));
+      tables.forEach(({label, items}, index) => {
+        const remaining = tables.slice(index + 1);
+        const available = bottom - y - remaining.length * tableGap;
+        const share = available / (remaining.length + 1);
+        const reserve = remaining.reduce((sum, table) => sum + Math.min(fullHeight(table.items), share), 0);
+        const next = linkTable(label, items, 0, y + available - reserve);
+        if (next < items.length) continuation.push({platform, label, items, offset: next});
+        y += tableGap;
+      });
+    }
+    for (const {platform, label, items, offset} of continuation) {
+      let next = offset;
+      while (next < items.length) {
+        pageHeading(platform, true);
+        next = linkTable(label, items, next, bottom);
+      }
+    }
   }
   startPage(true);
   if (!rows.length) {
@@ -477,6 +549,7 @@ export async function exportRows(res, format, title, rows, options = {}) {
     text(explanation, center - doc.widthOfString(explanation) / 2, y + 115, width / 2 + 35, 8.5, colors.muted);
   } else if (options.socialSummary) socialPerformanceTable(options.socialSummary);
   else if (table) tableRows();else cards();
+  if (options.socialLinkSections) socialLinksPages(options.socialLinkSections);
   const pages = doc.bufferedPageRange();
   for (let i = 0; i < pages.count; i++) {
     doc.switchToPage(pages.start + i);

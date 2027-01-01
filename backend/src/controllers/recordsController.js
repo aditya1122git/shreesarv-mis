@@ -3,8 +3,8 @@ import { prepareVideoLog } from '../utils/videoLogs.js';
 import { preparePerformanceReview } from '../utils/performance.js';
 import { z } from 'zod';
 import { today } from '../utils/helpers.js';
-import { assignedMetricAccounts, prepareSocialMetric } from '../utils/socialMetrics.js';
-import { modules, recordPrefixes, videoEditorFields, socialPlatforms, socialStoryPlatforms } from '../../../shared/modules.js';
+import { assignedMetricAccounts, prepareSocialMetric, resolveMetricAccountNames } from '../utils/socialMetrics.js';
+import { modules, recordPrefixes, videoEditorFields, socialPlatforms, socialStoryPlatforms, socialCommentLinkFields, socialCommentLinkGroups, socialHttpLinks } from '../../../shared/modules.js';
 import { Record, User, Audit, Notification, nextCode } from '../models/index.js';
 import { fail, validId, audit } from '../utils/helpers.js';
 import { isAdmin, isMonitor, canRead, canManage, scope } from '../middleware/authorization.js';
@@ -160,11 +160,41 @@ async function exportSocialPerformance(req, res, filter, options) {
     };
   });
   const totals = Object.fromEntries(metrics.map(key => [key, rows.reduce((sum, row) => sum + (row[key] ?? 0), 0)]));
+  const entries = await Record.find({
+    ...filter,
+    $and: [...(filter.$and || []), {$or: [
+      {'data.postLinks.0': {$exists: true}},
+      ...socialCommentLinkFields.map(([field]) => ({['data.' + field + '.0']: {$exists: true}})),
+      {'data.commentLinks.0': {$exists: true}},
+      {'data.commentUrl': {$type: 'string', $ne: ''}}
+    ]}]
+  }).select(['data.platform', 'data.postLinks', 'data.commentLinks', 'data.commentUrl',
+    ...socialCommentLinkFields.map(([field]) => 'data.' + field)].join(' ')).sort({'data.entryDate': 1, _id: 1}).lean();
+  const linkSections = Object.fromEntries(socialPlatforms.map(platform => [platform, [
+    {label: 'Post Links', links: []},
+    ...socialCommentLinkGroups({})
+  ]]));
+  for (const {data} of entries) {
+    if (!Object.hasOwn(linkSections, data.platform)) continue;
+    const sections = linkSections[data.platform];
+    const groups = [{links: socialHttpLinks(data.postLinks)}, ...socialCommentLinkGroups(data)];
+    groups.forEach(({links}, index) => {
+      for (const link of links) sections[index].links.push(link);
+    });
+  }
+  const {from, to} = req.query;
+  const formatDate = date => date.split('-').reverse().join('-');
+  const singleDay = from && from === to;
+  const period = singleDay ? formatDate(from) :
+    from || to ? (from ? formatDate(from) : 'Start') + ' - ' + (to ? formatDate(to) : 'Today') : options.period;
   await exportRows(res, 'pdf', 'Social Media Performance Report', rows, {
     ...options,
-    periodLabel: req.query.from && req.query.from === req.query.to ? 'Date' : 'Report Period',
+    period,
+    periodLabel: singleDay ? 'Date' : 'Report Period',
     recordCount: stats.reduce((sum, row) => sum + row.entries, 0),
-    socialSummary: totals
+    socialSummary: totals,
+    socialLinkSections: Object.fromEntries(Object.entries(linkSections).map(([platform, sections]) =>
+      [platform, sections.filter(({links}, index) => index < sections.length - 1 || links.length)]))
   });
 }
 
@@ -181,7 +211,7 @@ export const exportRecords = async (req, res) => {
     createdAt: -1
   }).limit(10000).populate('assignedTo', 'name employeeCode');
   const fields = modules[req.module].fields.filter(field => !isMonitor(req.user) || field.key !== 'budget');
-  const exportFields = req.module === 'social-metrics' ? fields.filter(field => !['commentLinks', 'commentUrl'].includes(field.key)) : fields;
+  const exportFields = req.module === 'social-metrics' ? fields.filter(field => field.type !== 'url-list' && field.key !== 'commentUrl') : fields;
   const lookups = {};
   if (req.params.format === 'pdf') {
     const relations = [...new Set(fields.filter(field => ['relation', 'multirelation'].includes(field.type)).map(field => field.relation))];
@@ -203,20 +233,20 @@ export const exportRecords = async (req, res) => {
       lookups[relation] = new Map(items.map(item => [String(item._id), item.name ? item.employeeCode + ' - ' + item.name : item.title]));
     }
   }
-  const fieldValue = (field, row, r) => {
+  const fieldValue = (field, row) => {
     if (field.key === 'assignedTo') return row.assignedTo ? (req.params.format === 'pdf' ? row.assignedTo.employeeCode + ' - ' : '') + row.assignedTo.name : '';
-    const value = r.data[field.key];
+    const value = row.data[field.key];
     if (req.params.format === 'pdf' && ['relation', 'multirelation'].includes(field.type)) {
       if (!value || Array.isArray(value) && !value.length) return '';
       return (Array.isArray(value) ? value : [value]).map(id => lookups[field.relation]?.get(String(id)) || 'Linked record unavailable').join(', ');
     }
     return Array.isArray(value) ? value.join(', ') : field.type === 'checkbox' ? value ? 'Yes' : 'No' : field.type === 'socialchannels' ? JSON.stringify(value || {}) : value ?? '';
   };
-  const data = rows.map(row => {
-    const r = decorate(row, req.user);
+  const records = await resolveMetricAccountNames(rows.map(row => decorate(row, req.user)), req.user);
+  const data = records.map(r => {
     return {
       Code: r.code,
-      ...Object.fromEntries(exportFields.map(field => [field.label, fieldValue(field, row, r)])),
+      ...Object.fromEntries(exportFields.map(field => [field.label, fieldValue(field, r)])),
       ...(r.module === 'performance' && req.params.format === 'pdf' ? {
         'Overall score': r.score
       } : {}),
@@ -240,7 +270,7 @@ export const listRecords = async (req, res) => {
     createdAt: -1
   }).skip((page - 1) * limit).limit(limit).populate('assignedTo', 'name employeeCode role').populate('createdBy', 'name employeeCode'), Record.countDocuments(filter)]);
   res.json({
-    rows: rows.map(row => decorate(row, req.user)),
+    rows: await resolveMetricAccountNames(rows.map(row => decorate(row, req.user)), req.user),
     total,
     page,
     pages: Math.ceil(total / limit)
@@ -322,14 +352,14 @@ export const getRecord = async (req, res) => {
   const foreignKey = req.module === 'facebook-pages' ? 'page' : req.module === 'clients' ? 'client' : req.module === 'video-projects' ? 'videoProject' : 'project';
   const related = await Promise.all(linkedModules.filter(key => canRead(req.user, key)).map(async key => ({
     module: key,
-    rows: await Record.find({
+    rows: await resolveMetricAccountNames(await Record.find({
       module: key,
       archived: false,
       ['data.' + foreignKey]: String(row._id),
       ...scope(req.user, key)
-    }).select('title code data assignedTo').sort({
+    }).select('title code module data assignedTo').sort({
       createdAt: -1
-    }).limit(100)
+    }).limit(100).lean(), req.user)
   })));
   const links = {};
   for (const field of modules[req.module].fields.filter(field => ['relation', 'multirelation'].includes(field.type))) {
@@ -352,8 +382,9 @@ export const getRecord = async (req, res) => {
   }).select('name action createdAt').sort({
     createdAt: -1
   }).limit(100).lean();
+  const [record] = await resolveMetricAccountNames([decorate(row, req.user)], req.user);
   res.json({
-    ...decorate(row, req.user),
+    ...record,
     related,
     links,
     history
@@ -411,7 +442,8 @@ export const updateRecord = async (req, res) => {
     link: '/modules/' + req.module
   })));
   await audit(req, 'Updated record', req.module, row._id);
-  res.json(decorate(row, req.user));
+  const [record] = await resolveMetricAccountNames([decorate(row, req.user)], req.user);
+  res.json(record);
 };
 export const archiveRecord = async (req, res) => {
   if (!canManage(req.user, req.module) && req.module !== 'video-logs') throw fail(403, 'Only a manager can archive records.');

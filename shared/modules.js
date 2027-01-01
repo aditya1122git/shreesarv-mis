@@ -416,7 +416,25 @@ export function attendanceOvertimeMinutes(row, now = Date.now()) {
   return Math.max(0, Math.floor((stop - overtimeStart) / 60000));
 }
 
-modules['social-metrics'].fields.push(num('stories', 'Stories posted'), num('positiveComments', '+ve Comments'), num('negativeComments', '-ve Comments'), f('commentLinks', 'Comment Links', 'url-list', {required: true}), num('subscribersLost', 'Subscribers lost'), num('watchTimeHours', 'Watch time (hours)'), num('averageViewDurationSeconds', 'Average view duration (seconds)'), num('uniqueViewers', 'Unique viewers'));
+export const socialCommentLinkFields = [
+  ['positiveCommentLinks', '+ve Comment'],
+  ['negativeCommentLinks', '-ve Comment']
+];
+
+export function socialHttpLinks(value) {
+  return Array.isArray(value) ? value.filter(link => typeof link === 'string')
+    .map(link => link.trim()).filter(link => /^https?:\/\/[^\s]+$/i.test(link)) : [];
+}
+
+export function socialCommentLinkGroups(data) {
+  const legacy = socialHttpLinks(data.commentLinks);
+  return [
+    ...socialCommentLinkFields.map(([field, label]) => ({label: label + ' Links', links: socialHttpLinks(data[field])})),
+    {label: 'Unclassified Comment Links', links: legacy.length ? legacy : socialHttpLinks([data.commentUrl])}
+  ];
+}
+
+modules['social-metrics'].fields.push(num('stories', 'Stories posted'), num('positiveComments', '+ve Comments'), num('negativeComments', '-ve Comments'), f('postLinks', 'Post Links', 'url-list', {required: true}), ...socialCommentLinkFields.map(([field, label]) => f(field, label + ' Links', 'url-list', {allowEmpty: true})), f('commentLinks', 'Unclassified Comment Links', 'url-list'), num('subscribersLost', 'Subscribers lost'), num('watchTimeHours', 'Watch time (hours)'), num('averageViewDurationSeconds', 'Average view duration (seconds)'), num('uniqueViewers', 'Unique viewers'));
 export const socialMetricFields = [['posts','Posts'],['stories','Stories posted'],['followers','Total followers'],['followersGained','Followers gained today'],['likes','Likes'],['positiveComments','+ve Comments'],['negativeComments','-ve Comments'],['shares','Shares'],['reach','Reach'],['engagements','Engagements'],['views','Views'],['quotes','Quotes'],['reposts','Reposts'],['subscribersLost','Subscribers lost'],['watchTimeHours','Watch time (hours)'],['averageViewDurationSeconds','Average view duration (seconds)'],['uniqueViewers','Unique viewers']];
 export const youtubeMetricKeys = ['posts','followers','followersGained','subscribersLost','views','watchTimeHours','averageViewDurationSeconds','uniqueViewers','likes','positiveComments','negativeComments','shares'];
 export function socialFieldsForPlatform(platform) {

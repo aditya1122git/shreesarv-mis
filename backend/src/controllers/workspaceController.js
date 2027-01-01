@@ -4,6 +4,7 @@ import { isAdmin, isHR, isMonitor, canRead, canManage, scope } from '../middlewa
 import { fail, validId, today, audit } from '../utils/helpers.js';
 import { parse, id, recordSchema } from '../utils/validation.js';
 import { exportRows } from '../utils/reports.js';
+import { resolveMetricAccountNames } from '../utils/socialMetrics.js';
 function interval(req) {
   const end = req.query.to ? parse(z.iso.date(), req.query.to) : today();
   let start = req.query.from ? parse(z.iso.date(), req.query.from) : end.slice(0, 7) + '-01';
@@ -149,7 +150,7 @@ export const getEmployeeWork = async (req, res) => {
   const modules = ['tasks', 'projects', 'work-reports', 'video-projects', 'video-logs', 'media-reports', 'social-posts', 'social-metrics'].filter(module => canRead(req.user, module));
   const groups = await Promise.all(modules.map(async module => ({
     module,
-    rows: await Record.find({
+    rows: await resolveMetricAccountNames(await Record.find({
       module,
       archived: false,
       $and: [scope(req.user, module), {
@@ -161,9 +162,9 @@ export const getEmployeeWork = async (req, res) => {
           'data.team': id
         }]
       }]
-    }).select('title code module assignedTo updatedAt createdAt data.status data.progress data.deadline data.reportDate data.description data.tasksCompleted data.postsCreated data.postsPublished data.videosCompleted data.videosReceived data.videosEdited data.videosDelivered data.entryDate data.editingHours data.posts data.views data.watchTimeHours data.platform').sort({
+    }).select('title code module assignedTo updatedAt createdAt data.status data.progress data.deadline data.reportDate data.description data.tasksCompleted data.postsCreated data.postsPublished data.videosCompleted data.videosReceived data.videosEdited data.videosDelivered data.entryDate data.editingHours data.posts data.views data.watchTimeHours data.platform').select(module === 'social-metrics' ? 'data.account data.page' : '').sort({
       updatedAt: -1
-    }).limit(100).lean()
+    }).limit(100).lean(), req.user)
   })));
   res.json(groups);
 };

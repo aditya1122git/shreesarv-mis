@@ -103,3 +103,32 @@ test('Long notes, unbroken URLs, large values and Hindi text export without rend
   assertA4Portrait(buffer);
   assert.match(buffer.subarray(-30).toString(), /%%EOF/);
 });
+
+test('Daily social PDF keeps four platform link pages before any overflow', async () => {
+  const rows = ['Facebook', 'Instagram', 'X', 'YouTube'].map(Platform => ({Platform, Posts: 1}));
+  const sections = (posts, positive, negative) => [
+    {label: 'Post Links', links: posts},
+    {label: '+ve Comment Links', links: positive},
+    {label: '-ve Comment Links', links: negative}
+  ];
+  const links = {
+    Facebook: sections(['https://example.com/fb/post/1'], ['https://example.com/fb/comment/positive'], ['https://example.com/fb/comment/negative']),
+    Instagram: sections(['https://example.com/ig/post/1'], [], []),
+    X: sections([], ['https://example.com/x/comment/positive'], []),
+    YouTube: sections([], [], [])
+  };
+  const options = {period: '01-01-2027', socialSummary: {Posts: 4}, socialLinkSections: links};
+  const regular = (await render('Social Media Performance Report', rows, options)).buffer;
+  assert.equal(pageCount(regular), 5);
+  assertA4Portrait(regular);
+  assert.match(regular.toString('latin1'), /https:\/\/example\.com\/fb\/comment\/positive/);
+  assert.match(regular.toString('latin1'), /https:\/\/example\.com\/fb\/comment\/negative/);
+  const posts = Array.from({length: 60}, (_, index) => 'https://example.com/fb/post/' + (index + 1));
+  const expanded = (await render('Social Media Performance Report', rows, {
+    ...options,
+    socialLinkSections: {...links, Facebook: [{...links.Facebook[0], links: posts}, ...links.Facebook.slice(1)]}
+  })).buffer;
+  assert.ok(pageCount(expanded) > 5);
+  assertA4Portrait(expanded);
+  assert.match(expanded.toString('latin1'), /https:\/\/example\.com\/fb\/post\/60/);
+});

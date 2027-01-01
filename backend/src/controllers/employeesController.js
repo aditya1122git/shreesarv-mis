@@ -89,11 +89,14 @@ export const updateEmployee = async (req, res) => {
   }
   const user = await User.findById(validId(req.params.id));
   if (!user) throw fail(404, 'Employee not found.');
-  const data = parse(employeeSchema.omit({
+  const validated = parse(employeeSchema.omit({
     password: true
   }).extend({
-    employeeCode: employeeCodeSchema.optional()
+    employeeCode: employeeCodeSchema,
+    joiningDate: z.union([employeeSchema.shape.joiningDate.unwrap(), z.literal('')])
   }).partial(), changes);
+  // Creation defaults must not be written during a partial employee update.
+  const data = Object.fromEntries(Object.entries(validated).filter(([key]) => Object.hasOwn(changes, key)));
   if (!isAdmin(req.user) && ('attendanceMode' in data || 'attendanceRadius' in data || 'shiftStart' in data || 'shiftEnd' in data)) throw fail(403, 'Only Super Admin can set attendance location access.');
   if (!isAdmin(req.user) && (data.employeeCode && data.employeeCode !== user.employeeCode || data.email && data.email !== user.email)) throw fail(403, 'Only Super Admin can update employee IDs or email addresses.');
   if (!isAdmin(req.user) && (data.role || user.role === 'Super Admin')) throw fail(403, 'Only Super Admin can change roles or administrator accounts.');
@@ -181,7 +184,8 @@ export const listDepartments = async (req, res) => {
   const [configured, used] = await Promise.all([Department.find().sort({
     name: 1
   }).lean(), User.distinct('department')]);
-  res.json([...new Set([...configured.map(row => row.name), ...used].filter(Boolean))].sort());
+  const departments = [...new Set([...configured.map(row => row.name), ...used].filter(Boolean))].sort();
+  res.json(departments.length ? departments : ['General']);
 };
 export const createDepartment = async (req, res) => {
   if (!isHR(req.user)) throw fail(403, 'HR access required.');

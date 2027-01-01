@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { api, label } from '../api.js';
 import { modules, videoEditorFields } from '../../../shared/modules.js';
 import { useApp } from '../context.jsx';
-import { Modal, ErrorBox, UsernameInput } from './UI.jsx';
+import { Confirm, Modal, ErrorBox, UsernameInput } from './UI.jsx';
 export default function RecordForm(props) {
   if (props.module === 'work-reports') return <WorkReportForm {...props} />;
   if (props.module === 'social-metrics') return <SocialMetricForm {...props} />;
@@ -19,7 +19,8 @@ function GenericRecordForm({
   initialValues = {},
   selectedEmployee,
   onSubmitData,
-  dialogTitle
+  dialogTitle,
+  confirmUpdate = Boolean(record)
 }) {
   const m = modules[module],
     {
@@ -33,7 +34,8 @@ function GenericRecordForm({
   const [form, setForm] = useState(() => Object.fromEntries(baseFields.map(f => [f.key, initialValues[f.key] ?? record?.data?.[f.key] ?? (f.key === 'assignedTo' && selectedEmployee ? selectedEmployee._id : f.type === 'socialchannels' ? {} : f.type === 'checkbox' ? false : f.type === 'multirelation' ? [] : f.type === 'select' ? f.options[0] : f.type === 'number' ? 0 : '')]))),
     [options, setOptions] = useState(selectedEmployee ? {assignedTo: [selectedEmployee]} : {}),
     [error, setError] = useState(null),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [pending, setPending] = useState(null);
   const fields = module === 'social-accounts' ? baseFields
     .filter(field => form.platform !== 'Facebook' || field.key !== 'username')
     .map(field => ({
@@ -95,22 +97,34 @@ function GenericRecordForm({
   }
   async function submit(e) {
     e.preventDefault();
-    setBusy(true);
+    if (busy) return;
     setError(null);
-    const body = Object.fromEntries(fields.map(f => [f.key, f.type === 'number' ? Number(form[f.key] || 0) : f.type === 'handle' ? String(form[f.key] || '').replace(/^@+/, '') : form[f.key]]).filter(([key, v]) => v !== '' || onSubmitData && key === 'description'));
+    const body = Object.fromEntries(fields.map(f => [f.key, f.type === 'number' ? Number(form[f.key] || 0) : f.type === 'handle' ? String(form[f.key] || '').replace(/^@+/, '') : form[f.key]]).filter(([key, v]) => v !== '' || (onSubmitData || module === 'social-accounts' && record) && key === 'description'));
+    if (module === 'social-accounts' && confirmUpdate) {
+      setPending(body);
+      return;
+    }
+    setBusy(true);
     try {
-      if (onSubmitData) await onSubmitData(body);
-      else await api(`/records/${module}${record ? '/' + record._id : ''}`, {
-        method: record ? 'PATCH' : 'POST',
-        body
-      });
-      onSaved();
-      onClose();
+      await save(body);
     } catch (err) {
       setError(err);
       setBusy(false);
     }
   }
+  async function save(body) {
+    if (onSubmitData) await onSubmitData(body);
+    else await api(`/records/${module}${record ? '/' + record._id : ''}`, {
+      method: record ? 'PATCH' : 'POST',
+      body
+    });
+    onSaved();
+    onClose();
+  }
+  if (pending) return <Confirm title="Confirm social account updates"
+    text={<>Save changes for <strong>{pending.title}</strong>?</>}
+    tone="primary" cancelLabel="Back to edit" confirmLabel="Confirm and save"
+    onClose={() => setPending(null)} onConfirm={() => save(pending)} />;
   return <Modal title={dialogTitle || `${record ? 'Edit' : 'New'} ${m.singular.toLowerCase()}`} onClose={onClose} wide><form onSubmit={submit}>{error && <ErrorBox error={error} />}<div className="row g-3">{fields.map(f => <div className={['textarea', 'socialchannels'].includes(f.type) ? 'col-12' : 'col-md-6'} key={f.key}><label htmlFor={'field-' + f.key} className="form-label">{f.label}{f.required && <span className="required"> *</span>}</label>{<FieldControl field={f} value={form[f.key]} options={options[f.key] || []} manager={manager} onChange={value => changeField(f, value)} />}</div>)}</div><div className="dialog-actions"><button type="button" className="btn btn-light" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save ' + m.singular.toLowerCase()}</button></div></form></Modal>;
 }
 export function FieldControl({

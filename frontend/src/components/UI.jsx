@@ -96,11 +96,15 @@ export function Confirm({
   title,
   text,
   onConfirm,
-  onClose
+  onClose,
+  tone = 'danger',
+  cancelLabel = 'Cancel',
+  confirmLabel = 'Confirm'
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(null);
-  return <Modal title={title} onClose={onClose}><p>{text}</p>{error && <ErrorBox error={error} />}<div className="dialog-actions"><button className="btn btn-light" onClick={onClose}>Cancel</button><button className="btn btn-danger" disabled={busy} onClick={async () => {
+  const close = () => {if (!busy) onClose();};
+  return <Modal title={title} onClose={close}><p>{text}</p>{error && <ErrorBox error={error} />}<div className="dialog-actions"><button className="btn btn-light" disabled={busy} onClick={close}>{cancelLabel}</button><button className={'btn btn-' + tone} disabled={busy} onClick={async () => {
         setBusy(true);
         try {
           await onConfirm();
@@ -109,7 +113,7 @@ export function Confirm({
           setError(e);
           setBusy(false);
         }
-      }}>{busy ? 'Working…' : 'Confirm'}</button></div></Modal>;
+      }}>{busy ? 'Working…' : confirmLabel}</button></div></Modal>;
 }
 export function UsernameInput({ value = '', onChange, ...props }) {
   return <div className="input-group social-username"><span className="input-group-text" aria-hidden="true">@</span><input {...props} type="text" className="form-control" value={String(value || '').replace(/^@+/, '')} maxLength={100} pattern="[^@\s]+" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="username" onChange={event => onChange(event.target.value.replace(/@/g, ''))} /></div>;
@@ -141,8 +145,10 @@ export function PasswordConfirmation({ title, children, onConfirm, onClose, conf
   const [error, setError] = useState(null);
   const close = () => {if (!busy) onClose();};
   return <Modal title={title} onClose={close} className="password-confirmation-dialog">
-    <div className="attendance-delete-symbol"><Icon name="shield-halved" /></div>
-    {children}
+    <div className="password-confirmation-summary">
+      <span className="password-confirmation-symbol"><Icon name="shield-halved" /></span>
+      {children}
+    </div>
     {error && <ErrorBox error={error} />}
     <form onSubmit={async event => {
       event.preventDefault();
@@ -151,9 +157,9 @@ export function PasswordConfirmation({ title, children, onConfirm, onClose, conf
       try { await onConfirm(password); }
       catch (error) {setError(error); setPassword(''); setBusy(false);}
     }}>
-      <label className="form-label" htmlFor="employee-confirm-password">Password<span className="required" aria-hidden="true"> *</span></label>
+      <label className="form-label" htmlFor="employee-confirm-password">Your login password<span className="required" aria-hidden="true"> *</span></label>
       <PasswordInput id="employee-confirm-password" autoComplete="current-password" value={password} required disabled={busy} autoFocus onChange={event => setPassword(event.target.value)} />
-      <div className="dialog-actions"><button type="button" className="btn btn-light" disabled={busy} onClick={close}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy || !password}>{busy ? 'Saving...' : confirmLabel}</button></div>
+      <div className="dialog-actions"><button type="button" className="btn btn-light" disabled={busy} onClick={close}>Back to edit</button><button type="submit" className="btn btn-primary" disabled={busy || !password}>{busy ? 'Saving...' : confirmLabel}</button></div>
     </form>
   </Modal>;
 }

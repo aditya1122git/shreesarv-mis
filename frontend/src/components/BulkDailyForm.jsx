@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { api, today } from '../api.js';
-import { modules } from '../../../shared/modules.js';
+import { modules, socialCommentLinkFields } from '../../../shared/modules.js';
 import { useApp } from '../context.jsx';
 import { Modal, ErrorBox, Loading, Icon } from './UI.jsx';
-import { CommentLinkFields, socialEntryFields } from './SocialMetricForm.jsx';
+import { CommentLinkFields, SocialLinkFields, commentLinkValues, socialEntryFields } from './SocialMetricForm.jsx';
 import { formatSocialAccountName } from './SocialProfiles.jsx';
 import { FieldControl } from './RecordForm.jsx';
 import { socialMetricFields, socialMetricStep } from '../../../shared/modules.js';
@@ -33,7 +33,8 @@ export default function BulkDailyForm({
   } : field);
   const blank = () => social ? {
     source: '',
-    commentLinks: [''],
+    postLinks: [''],
+    ...Object.fromEntries(socialCommentLinkFields.map(([field]) => [field, ['']])),
     description: '',
     ...Object.fromEntries(socialMetricFields.map(([key]) => [key, 0]))
   } : Object.fromEntries(fields.map(field => [field.key, field.type === 'number' ? 0 : field.type === 'select' ? field.options[0] : field.key === 'assignedTo' && !manager ? user._id : '']));
@@ -91,10 +92,13 @@ export default function BulkDailyForm({
         if (social) {
           const selected = accounts.find(account => account.kind + ':' + account._id === row.source);
           if (!selected) throw Error('Select an assigned account in every row.');
+          const links = commentLinkValues(row);
+          if (!Object.values(links).some(items => items.length)) throw Error('Add at least one positive or negative comment link in every row.');
           return {
             [selected.kind]: selected._id,
             description: row.description,
-            commentLinks: row.commentLinks.map(link => link.trim()).filter(Boolean),
+            postLinks: row.postLinks.map(link => link.trim()).filter(Boolean),
+            ...links,
             ...Object.fromEntries(socialEntryFields(selected.platform).map(([key]) => [key, Number(row[key] || 0)]))
           };
         }
@@ -122,6 +126,7 @@ export default function BulkDailyForm({
               followers: account.followers || 0
             })))}>Fill {Math.min(accounts.length, 50)} assigned accounts / Pages</button></div>}</div>{rows.map((row, index) => {
           const selected = social ? accounts.find(account => account.kind + ':' + account._id === row.source) : null;
-          return <section className="bulk-entry-card" key={index}><div className="d-flex justify-content-between align-items-center mb-3"><h3>Entry {index + 1}</h3><button type="button" className="icon-btn" aria-label={'Remove entry ' + (index + 1)} disabled={rows.length === 1} onClick={() => setRows(rows.filter((_, i) => i !== index))}><Icon name="trash" /></button></div><div className="row g-3">{social ? <><div className="col-12"><label className="form-label" htmlFor={'bulk-account-' + index}>Account / Page<span className="required" aria-hidden="true"> *</span></label><select id={'bulk-account-' + index} className="form-select" value={row.source} required onChange={event => change(index, 'source', event.target.value)}><option value="">Select Account</option>{accounts.map(account => <option key={account.kind + account._id} value={account.kind + ':' + account._id}>{account.platform} - {formatSocialAccountName(account.title)} {account.assignedTo?.employeeCode}</option>)}</select></div>{socialEntryFields(selected?.platform).map(([key, title]) => <div className="col-md-4" key={key}><label className="form-label" htmlFor={'bulk-' + index + '-' + key}>{title} <span className="required" aria-hidden="true">*</span></label><input id={'bulk-' + index + '-' + key} className="form-control" type="number" min="0" max="1000000000000" step={socialMetricStep(key)} value={row[key]} required onChange={event => change(index, key, event.target.value)} /></div>)}<CommentLinkFields prefix={'bulk-' + index} links={row.commentLinks} onChange={changeLinks => change(index, 'commentLinks', changeLinks)} /><div className="col-12"><label className="form-label" htmlFor={'bulk-notes-' + index}>Daily notes</label><textarea id={'bulk-notes-' + index} className="form-control" maxLength={10000} value={row.description} onChange={event => change(index, 'description', event.target.value)} /></div></> : fields.map(field => <div key={field.key} className={field.type === 'textarea' ? 'col-12' : 'col-md-6'}><label className="form-label" htmlFor={'bulk-' + index + '-' + field.key}>{field.label}{field.required ? ' *' : ''}</label><FieldControl field={field} prefix={'bulk-' + index} manager={manager} value={row[field.key]} options={field.key === 'assignedTo' ? employees : field.key === 'videoProject' ? projects : []} onChange={value => change(index, field.key, value)} /></div>)}</div></section>;
+          return <section className="bulk-entry-card" key={index}><div className="d-flex justify-content-between align-items-center mb-3"><h3>Entry {index + 1}</h3><button type="button" className="icon-btn" aria-label={'Remove entry ' + (index + 1)} disabled={rows.length === 1} onClick={() => setRows(rows.filter((_, i) => i !== index))}><Icon name="trash" /></button></div><div className="row g-3">{social ? <><div className="col-12"><label className="form-label" htmlFor={'bulk-account-' + index}>Account / Page<span className="required" aria-hidden="true"> *</span></label><select id={'bulk-account-' + index} className="form-select" value={row.source} required onChange={event => change(index, 'source', event.target.value)}><option value="">Select Account</option>{accounts.map(account => <option key={account.kind + account._id} value={account.kind + ':' + account._id}>{account.platform} - {formatSocialAccountName(account.title)} {account.assignedTo?.employeeCode}</option>)}</select></div>{socialEntryFields(selected?.platform).map(([key, title]) => <div className="col-md-4" key={key}><label className="form-label" htmlFor={'bulk-' + index + '-' + key}>{title} <span className="required" aria-hidden="true">*</span></label><input id={'bulk-' + index + '-' + key} className="form-control" type="number" min="0" max="1000000000000" step={socialMetricStep(key)} value={row[key]} required onChange={event => change(index, key, event.target.value)} /></div>)}<SocialLinkFields prefix={'bulk-' + index} kind="Post" links={row.postLinks} onChange={changeLinks => change(index, 'postLinks', changeLinks)} />
+    <CommentLinkFields prefix={'bulk-' + index} values={row} onChange={(field, changeLinks) => change(index, field, changeLinks)} /><div className="col-12"><label className="form-label" htmlFor={'bulk-notes-' + index}>Daily notes</label><textarea id={'bulk-notes-' + index} className="form-control" maxLength={10000} value={row.description} onChange={event => change(index, 'description', event.target.value)} /></div></> : fields.map(field => <div key={field.key} className={field.type === 'textarea' ? 'col-12' : 'col-md-6'}><label className="form-label" htmlFor={'bulk-' + index + '-' + field.key}>{field.label}{field.required ? ' *' : ''}</label><FieldControl field={field} prefix={'bulk-' + index} manager={manager} value={row[field.key]} options={field.key === 'assignedTo' ? employees : field.key === 'videoProject' ? projects : []} onChange={value => change(index, field.key, value)} /></div>)}</div></section>;
         })}<div className="dialog-actions"><button type="button" className="btn btn-white" disabled={rows.length >= 50} onClick={() => setRows([...rows, blank()])}>Add row</button><button type="button" className="btn btn-light" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy}>{busy ? 'Saving...' : 'Save ' + rows.length + ' entries'}</button></div></fieldset></form>}</Modal>;
 }

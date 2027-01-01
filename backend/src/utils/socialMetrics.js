@@ -1,6 +1,6 @@
-import { socialProfileUrl, socialStoryPlatforms } from '../../../shared/modules.js';
+import { socialProfileUrl, socialStoryPlatforms, socialCommentLinkGroups } from '../../../shared/modules.js';
 import { Record, User } from '../models/index.js';
-import { canManage, isSocialEmployee, scope } from '../middleware/authorization.js';
+import { canManage, canRead, isSocialEmployee, scope } from '../middleware/authorization.js';
 import { fail, validId, today } from './helpers.js';
 const activeUser = {
   status: {
@@ -61,6 +61,30 @@ export async function assignedMetricAccounts(req) {
     };
   }).filter(Boolean);
 }
+const metricSources = [
+  {field: 'account', module: 'social-accounts'},
+  {field: 'page', module: 'facebook-pages'}
+];
+
+export async function resolveMetricAccountNames(rows, user) {
+  const metrics = rows.filter(row => row.module === 'social-metrics');
+  if (!metrics.length) return rows;
+  const sources = metricSources.flatMap(({field, module}) => {
+    if (!canRead(user, module)) return [];
+    const ids = [...new Set(metrics.map(row => String(row.data[field] ?? '')).filter(id => /^[a-f0-9]{24}$/i.test(id)))];
+    return ids.length ? [{module, _id: {$in: ids}, ...scope(user, module)}] : [];
+  });
+  if (!sources.length) return rows;
+  const accounts = await Record.find({archived: false, $or: sources}).select('module title').lean();
+  const titles = new Map(accounts.map(account => [account.module + ':' + String(account._id), account.title]));
+  return rows.map(row => {
+    if (row.module !== 'social-metrics') return row;
+    const {field, module} = row.data.account ? metricSources[0] : metricSources[1];
+    const title = titles.get(module + ':' + String(row.data[field]).toLowerCase());
+    return title ? {...row, title, data: {...row.data, title}} : row;
+  });
+}
+
 export async function prepareSocialMetric(req, input, existing) {
   let source = {...input};
   const hasReference = Boolean(source.account || source.page);
@@ -128,6 +152,10 @@ export async function prepareSocialMetric(req, input, existing) {
 
 function normalizeDailyMetrics(source, platform, existing) {
   const data = {...source};
+  const alreadyHasLinks = existing && socialCommentLinkGroups(existing.data).some(group => group.links.length);
+  if ((!existing || alreadyHasLinks) && !socialCommentLinkGroups({...existing?.data, ...data}).some(group => group.links.length)) {
+    throw fail(400, 'Add at least one positive or negative comment link.');
+  }
   if ('positiveComments' in data || 'negativeComments' in data) {
     const positive = Number(data.positiveComments ?? existing?.data.positiveComments ?? 0);
     const negative = Number(data.negativeComments ?? existing?.data.negativeComments ?? 0);

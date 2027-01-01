@@ -22,7 +22,7 @@ export const employeeSchema = z.object({
   name: z.string().trim().min(2).max(120),
   email: z.email().toLowerCase(),
   role: z.string(),
-  department: z.string().max(100).optional().default(''),
+  department: z.string().trim().min(1, 'Select a department.').max(100),
   designation: z.string().max(100).optional().default(''),
   phone: z.string().trim().regex(/^(?:\+91)?[0-9]{10}$/, 'Enter a 10-digit Indian phone number.').transform(value => '+91' + value.replace(/^\+91/, '')),
   address: z.string().trim().min(1, 'Address is required.').max(500),
@@ -47,7 +47,8 @@ export function recordSchema(key) {
     let rule;
     if (field.type === 'url-list') {
       const link = z.string().trim().max(2048).pipe(z.url().refine(value => /^https?:\/\//i.test(value), 'Only HTTP or HTTPS URLs are allowed'));
-      rule = z.array(link).min(1, 'Add at least one comment link.');
+      rule = z.array(link);
+      if (!field.allowEmpty) rule = rule.min(1, 'Add at least one ' + (field.key === 'postLinks' ? 'post' : 'comment') + ' link.');
     } else if (field.type === 'checkbox') rule = z.boolean();else if (field.type === 'socialchannels') {
       const count = z.coerce.number().int().min(0).max(1e12).optional();
       const channel = z.object({
