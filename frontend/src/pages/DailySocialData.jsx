@@ -143,14 +143,22 @@ export default function DailySocialData() {
   const columns = [...recordColumns, ...metricsByPlatform.filter(([key]) => !recordColumnKeys.has(key))];
   if (!allowed) return <Empty title="Access restricted" text="Daily social data is outside your role permissions." />;
   return <><PageHead eyebrow="MEDIA STUDIO" title="Daily Social Data" description="Track Facebook, Instagram, X and YouTube performance using your assigned accounts.">
-    {write && <button type="button" className="btn btn-primary social-icon-action" onClick={() => setBulk(true)}
-      title="Add multiple accounts / Pages" aria-label="Add multiple accounts / Pages"><Icon name="layer-group" /></button>}
-    <button type="button" className="btn btn-primary social-icon-action" disabled={busy} onClick={reload}
-      title="Refresh" aria-label="Refresh"><Icon name="arrows-rotate" /></button>
-    {write && <button type="button" className="btn btn-primary" onClick={() => setForm({record: null, platform: ''})}>
-      <Icon name="plus" /> Add Daily Data
-    </button>}
-    <button type="button" className="btn btn-primary" onClick={() => setReportOpen(true)}><Icon name="download" /> Download Report</button>
+    <div className="social-page-actions">
+      <div className="social-primary-actions">
+        {write && <button type="button" className="btn btn-primary" onClick={() => setForm({record: null, platform: ''})}>
+          <Icon name="plus" /> Add Daily Data
+        </button>}
+        <button type="button" className="btn btn-primary" onClick={() => setReportOpen(true)}>
+          <Icon name="download" /> Download Report
+        </button>
+      </div>
+      <div className="social-secondary-actions">
+        <button type="button" className="btn btn-primary social-icon-action" disabled={busy} onClick={reload}
+          title="Refresh" aria-label="Refresh"><Icon name="arrows-rotate" /></button>
+        {write && <button type="button" className="btn btn-primary social-icon-action" onClick={() => setBulk(true)}
+          title="Add multiple accounts / Pages" aria-label="Add multiple accounts / Pages"><Icon name="layer-group" /></button>}
+      </div>
+    </div>
   </PageHead>
   {error && <ErrorBox error={error} retry={reload} />}
   {bulk && <BulkDailyForm module="social-metrics" onClose={() => setBulk(false)} onSaved={saved} />}

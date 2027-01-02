@@ -397,7 +397,7 @@ export const updateRecord = async (req, res) => {
   if (req.module === 'invoices' && row.payments.length || req.module === 'salaries' && row.paidAt) throw fail(409, 'Paid financial records cannot be edited. Add an adjustment record instead.');
   const previousRecipients = new Set([row.assignedTo, ...(row.data.team || []), row.data.escalatedTo].filter(Boolean).map(String));
   const input = clean(req.body);
-  if (req.module === 'social-accounts' && req.body.description === '') input.description = '';
+  if (['social-accounts', 'social-metrics'].includes(req.module) && req.body.description === '') input.description = '';
   let data = parse(recordSchema(req.module).partial(), input);
   if (req.module === 'performance') data = await preparePerformanceReview(req, data, row);
   if (req.module === 'video-logs') {
@@ -412,7 +412,11 @@ export const updateRecord = async (req, res) => {
     if (['media-reports', 'social-posts'].includes(req.module) && ['approved', 'published'].includes(data.status)) throw fail(403, 'Only a manager can approve or publish work.');
   }
   if (req.module === 'work-reports' && data.videosEdited !== undefined) data.videosCompleted = data.videosEdited;
-  if (req.module === 'social-metrics') data = clean(await prepareSocialMetric(req, data, row));else await validateLinks(req, {
+  if (req.module === 'social-metrics') {
+    const {description} = data;
+    data = clean(await prepareSocialMetric(req, data, row));
+    if (description !== undefined) data.description = description;
+  } else await validateLinks(req, {
     ...row.data,
     ...data
   });

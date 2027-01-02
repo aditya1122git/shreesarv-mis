@@ -33,6 +33,7 @@ const num = (key, label, max) => f(key, label, 'number', {
     max
   })
 });
+export const shortNoteLimit = 100;
 export const socialPlatforms = ['Facebook', 'Instagram', 'X', 'YouTube'];
 export const socialStoryPlatforms = ['Facebook', 'Instagram'];
 const platform = () => f('platform', 'Platform', 'select', {
@@ -205,7 +206,7 @@ modules['social-metrics'].fields.push(num('engagements', 'Engagements'), f('acco
   relation: 'social-accounts'
 }), f('page', 'Facebook Page', 'relation', {
   relation: 'facebook-pages'
-}), f('username', 'Username / handle'), f('url', 'Official profile URL', 'url'), f('description', 'Daily work notes', 'textarea'));
+}), f('username', 'Username / handle'), f('url', 'Official profile URL', 'url'), f('description', 'Daily work notes', 'textarea', {max: shortNoteLimit}));
 modules['video-projects'].fields.push(f('clientName', 'Client name (if not registered)'), f('deliveryStatus', 'Delivery status', 'select', {
   options: ['not_delivered', 'ready_for_review', 'delivered']
 }));

@@ -1,4 +1,4 @@
-import { socialMetricFields, socialFieldsForPlatform, socialMetricStep, socialCommentLinkFields, socialCommentLinkGroups } from '../../../shared/modules.js';
+import { socialMetricFields, socialFieldsForPlatform, socialMetricStep, socialCommentLinkFields, socialCommentLinkGroups, shortNoteLimit } from '../../../shared/modules.js';
 export { socialMetricFields, socialFieldsForPlatform } from '../../../shared/modules.js';
 import { useEffect, useRef, useState } from 'react';
 import { api, today } from '../api.js';
@@ -76,7 +76,6 @@ export default function SocialMetricForm({
     setError(null);
     const body = {
       entryDate: form.entryDate,
-      description: form.description,
       ...commentLinkValues(form),
       ...Object.fromEntries(socialEntryFields(entryPlatform).map(([field]) => [field, Number(form[field] || 0)]))
     };
@@ -86,6 +85,7 @@ export default function SocialMetricForm({
     }
     const postLinks = form.postLinks.map(link => link.trim()).filter(Boolean);
     if (!record || postLinks.length) body.postLinks = postLinks;
+    if (!record || form.description !== (record.data.description || '')) body.description = form.description;
     if (form.positiveComments === '' && form.negativeComments === '') {delete body.positiveComments; delete body.negativeComments;}
     // Unchanged historical records preserve their snapshot even if an account is later archived.
     if (selected && (!record || account !== initial)) body[selected.kind] = selected._id;
@@ -143,7 +143,7 @@ export default function SocialMetricForm({
     required={!record || Boolean(record.data.postLinks?.length)}
     onChange={changeLinks => setForm(previous => ({...previous, postLinks: changeLinks(previous.postLinks)}))} />
     <CommentLinkFields prefix="metric" values={form} required={requireCommentLink} legacyCount={legacyCommentLinks.length}
-      onChange={(field, changeLinks) => setForm(previous => ({...previous, [field]: changeLinks(previous[field])}))} /><div className="col-12">{record?.data.comments > 0 && record.data.positiveComments === undefined && record.data.negativeComments === undefined && <p className="text-muted">Existing comments: {record.data.comments} (not classified)</p>}<label className="form-label" htmlFor="metric-notes">Daily work notes</label><textarea id="metric-notes" className="form-control" rows={3} value={form.description} maxLength={10000} onChange={event => setForm({
+      onChange={(field, changeLinks) => setForm(previous => ({...previous, [field]: changeLinks(previous[field])}))} /><div className="col-12">{record?.data.comments > 0 && record.data.positiveComments === undefined && record.data.negativeComments === undefined && <p className="text-muted">Existing comments: {record.data.comments} (not classified)</p>}<label className="form-label" htmlFor="metric-notes">Daily work notes</label><textarea id="metric-notes" className="form-control short-note-field" rows={3} value={form.description} maxLength={shortNoteLimit} onChange={event => setForm({
             ...form,
             description: event.target.value
           })} /></div></div><div className="dialog-actions"><button type="button" className="btn btn-light" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy || !selected && !historic}>{busy ? 'Saving...' : 'Save daily data'}</button></div></form>}</Modal>;

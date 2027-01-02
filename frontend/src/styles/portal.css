@@ -455,6 +455,14 @@ h2 { font-weight: 700; }
 .social-metric-table .row-actions { justify-content: center; }
 .social-metric-table .platform-badge { width: 36px; height: 36px; border-radius: 9px; }
 .social-metric-table .platform-badge .fa-brands { font-size: 18px; }
+.social-page-actions,
+.social-primary-actions,
+.social-secondary-actions {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+}
+.social-page-actions { flex-wrap: wrap; }
 .social-records-toolbar { padding-bottom: 1rem; }
 .social-records-toolbar h2 { font-size: 1.1rem; margin-bottom: .3rem; }
 .social-graph-toolbar { padding: 0 1.25rem 1.25rem; }
@@ -649,4 +657,62 @@ h2 { font-weight: 700; }
 }
 @container (max-width: 22rem) {
   .social-record-filters { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 650px) {
+  .social-page-actions { flex-direction: column; align-items: stretch; max-width: 100%; }
+  .social-primary-actions .btn { white-space: nowrap; padding-inline: .6rem; }
+  .social-data-filters .social-date-tools { flex-direction: column; align-items: stretch; }
+  .social-data-filters .social-date-tools > div:first-child { flex: none; }
+  .social-data-filters .social-export-actions { align-self: flex-end; }
+  .social-period-filter .social-calendar { position: static; width: 100%; margin-top: .35rem; }
+}
+
+.short-note-field {
+  min-height: 5.5rem;
+  resize: none;
+}
+.leave-review-toggle {
+  width: 34px;
+  height: 34px;
+  padding: 7px;
+  border: 0;
+  color: #086bd9;
+  background: #e8f2ff;
+}
+.leave-review-toggle:hover {
+  color: #0756b5;
+  background: #d7eaff;
+}
+.leave-review-dialog { animation: leave-review-enter .2s ease-out both; }
+.leave-review-dialog .dialog-actions { flex-wrap: wrap; }
+.leave-review-option {
+  border-color: #d8e3f1;
+  color: #2b4c73;
+  background-color: #fff;
+  background-image: linear-gradient(var(--decision-color), var(--decision-color));
+  background-repeat: no-repeat;
+  background-position: left center;
+  background-size: 0 100%;
+  transition: background-size .25s ease, border-color .2s ease, color .2s ease;
+}
+.leave-review-option-approve { --decision-color: #16734e; }
+.leave-review-option-reject { --decision-color: #bd2d3e; }
+.leave-review-option[aria-pressed="false"]:hover:not(:disabled) {
+  border-color: var(--decision-color);
+  color: #2b4c73;
+}
+.leave-review-option[aria-pressed="true"],
+.leave-review-option[aria-pressed="true"]:hover,
+.leave-review-option[aria-pressed="true"]:focus-visible {
+  border-color: var(--decision-color);
+  color: #fff;
+  background-size: 100% 100%;
+}
+@keyframes leave-review-enter {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .leave-review-dialog { animation: none; }
+  .leave-review-option { transition: none; }
 }

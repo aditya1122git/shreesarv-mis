@@ -1,6 +1,6 @@
 import { attendanceSelfieExpiry, hasVisibleSelfie, selfieFields } from '../utils/attendanceSelfies.js';
 import { summarizeAttendance } from '../utils/attendanceSummary.js';
-import { attendanceHours, attendanceLateMinutes, attendanceOvertimeMinutes, attendanceDuration } from '../../../shared/modules.js';
+import { attendanceHours, attendanceLateMinutes, attendanceOvertimeMinutes, attendanceDuration, shortNoteLimit } from '../../../shared/modules.js';
 import { OfficeLocation, validateAttendanceGps } from '../utils/geofence.js';
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
@@ -239,7 +239,7 @@ export const requestLeave = async (req, res) => {
     type: z.enum(['annual', 'sick', 'casual', 'unpaid']),
     startDate: date,
     endDate: date,
-    reason: z.string().trim().min(3).max(2000)
+    reason: z.string().trim().min(3).max(shortNoteLimit)
   }).strict(), req.body);
   const days = (new Date(data.endDate) - new Date(data.startDate)) / 86400000 + 1;
   if (days <= 0 || days > 90) throw fail(400, 'Leave must be between 1 and 90 calendar days.');
@@ -280,7 +280,7 @@ export const reviewLeave = async (req, res) => {
   if (!isHR(req.user)) throw fail(403, 'Only HR and Super Admin can review leave.');
   const data = parse(z.object({
     decision: z.enum(['approved', 'rejected']),
-    notes: z.string().max(2000).optional().default('')
+    notes: z.string().max(shortNoteLimit).optional().default('')
   }), req.body);
   let reviewed;
   await mongoose.connection.transaction(async session => {
